@@ -51,6 +51,11 @@ window.Analise = (() => {
     const equipamentos = [];
     const paradas = [];
     const ocorrencias = [];
+    // espera por bloqueio (pedido de 03/12/2026, Tiago: "quanto tempo a gente ficou esperando
+    // naquele intervalo de tempo"). Vem de rdo.bloqueio (Etapas do Dia). O mesmo bloqueio lançado
+    // em dois RDOs do mesmo dia (mesma hora de início e fim) conta uma vez só.
+    const bloqueios = [];
+    const bloqueioVisto = new Set();
     const pessoas = new Map();
     const dias = new Map();
     const maoDeObra = [];
@@ -65,7 +70,13 @@ window.Analise = (() => {
       const eqs = (r.equipmentList || []).map((e) => ({ ...base, equipamento: e.name || '', tag: e.lista ? String(e.code || '').trim().toUpperCase() : '', status: e.status || 'Sem status', horimetroIni: e.hoursStart ?? '', horimetroFim: e.hoursEnd ?? '' }));
       const ps = (r.stoppages || []).map((p) => ({ ...base, inicio: p.start || '', fim: p.end || '', motivo: p.reason || 'Sem motivo', obs: p.note || '', minutos: Store.minutosParada(p) }));
       // desvios (pedido de 24/11/2026: "Ocorrências" viraram "Desvios"; o dado continua em occurrences)
-      const ocs = (r.occurrences || []).map((o) => ({ ...base, tipo: o.type || 'Sem tipo', descricao: o.description || '', hora: o.time || '', onde: o.location || '' }));
+      const ocs = (r.occurrences || []).map((o) => ({ ...base, tipo: o.type || 'Sem tipo', tipoOutro: o.type === 'Outro' ? String(o.tipoOutro || '').trim() : '', descricao: o.description || '', hora: o.time || '', onde: o.location || '' }));
+      const bq = Store.bloqueioDoRdo?.(r) || null;
+      const chaveBq = bq && `${r.date}|${bq.inicio}|${bq.fim}`;
+      if (bq && !bloqueioVisto.has(chaveBq)) {
+        bloqueioVisto.add(chaveBq);
+        bloqueios.push({ ...base, inicio: bq.inicio, fim: bq.fim, minutos: bq.minutos, motivo: bq.motivo || 'Sem justificativa' });
+      }
       (r.workforce || []).forEach((w) => {
         if (!w || !String(w.name || '').trim() || w.status === 'Falta') return;
         maoDeObra.push({ ...base, nome: String(w.name).trim(), funcao: String(w.role || '').trim(), equipe: String(w.team || '').trim(), horas: w.hours || '' });
@@ -134,6 +145,17 @@ window.Analise = (() => {
     };
     const minutosPorMotivo = new Map();
     paradas.forEach((p) => minutosPorMotivo.set(p.motivo, (minutosPorMotivo.get(p.motivo) || 0) + p.minutos));
+    // bloqueio por dia (todos os dias do período com RDO, com zero onde não houve espera) e por
+    // justificativa (sem diferença de maiúscula e espaço)
+    const bloqueioPorDia = new Map([...dias.keys()].sort().map((d) => [d, 0]));
+    bloqueios.forEach((b) => bloqueioPorDia.set(b.data, (bloqueioPorDia.get(b.data) || 0) + b.minutos));
+    const bloqueioPorMotivo = new Map();
+    bloqueios.forEach((b) => {
+      const k = b.motivo.replace(/\s+/g, ' ').toLowerCase();
+      const atual = bloqueioPorMotivo.get(k) || [b.motivo.replace(/\s+/g, ' '), 0];
+      atual[1] += b.minutos;
+      bloqueioPorMotivo.set(k, atual);
+    });
 
     // ---- destaques (pedido de 17/11/2026, no estilo do painel do LubControl)
     const contarTexto = (itens, pegar) => {
@@ -171,7 +193,10 @@ window.Analise = (() => {
 
     return {
       atividades, prevCorr, alvos, maoDeObra, diaMaoDeObra, maoDoDia, maoPorLocal, maoPorEquipe, maoPorFuncao,
-      rdos, tarefas, equipamentos, paradas, ocorrencias,
+      rdos, tarefas, equipamentos, paradas, ocorrencias, bloqueios,
+      minBloqueio: bloqueios.reduce((s, b) => s + b.minutos, 0),
+      bloqueioPorDia: [...bloqueioPorDia.entries()].sort((a, b) => a[0].localeCompare(b[0])),
+      bloqueioPorMotivo: [...bloqueioPorMotivo.values()].sort((a, b) => b[1] - a[1]),
       pessoas: [...pessoas.values()].sort((a, b) => b.rdos - a.rdos || a.pessoa.localeCompare(b.pessoa)),
       dias: [...dias.entries()].sort((a, b) => a[0].localeCompare(b[0])),
       unicas, executadas, emAndamento, naoIniciadas, equipAtual,
@@ -244,21 +269,22 @@ window.Analise = (() => {
   }
 
   /** Colunas por dia com o valor em cima e a linha tracejada da média (rola para o lado). */
-  function colunasDia(titulo, pares, unidade) {
+  function colunasDia(titulo, pares, unidade, formatar = fmtNum, cor = '#e8693a') {
     if (!pares.length) return vazio(titulo);
     const max = Math.max(1, ...pares.map(([, v]) => v));
     const media = pares.reduce((s, [, v]) => s + v, 0) / pares.length;
+    const textoMedia = formatar === fmtNum ? media.toFixed(1).replace('.', ',') : formatar(Math.round(media));
     const L = 36; const H = 170; const topo = 24; const larg = Math.max(320, pares.length * L + 10);
     const y = (v) => topo + H - (v / max) * H;
     const cols = pares.map(([k, v], i) => {
       const x = 5 + i * L;
-      return `<rect x="${x + 5}" y="${y(v).toFixed(1)}" width="${L - 10}" height="${(topo + H - y(v)).toFixed(1)}" fill="#e8693a" rx="2"/>`
-        + `<text x="${x + L / 2}" y="${(y(v) - 5).toFixed(1)}" class="bi-cval">${fmtNum(v)}</text>`
+      return `<rect x="${x + 5}" y="${y(v).toFixed(1)}" width="${L - 10}" height="${(topo + H - y(v)).toFixed(1)}" fill="${cor}" rx="2"/>`
+        + `<text x="${x + L / 2}" y="${(y(v) - 5).toFixed(1)}" class="bi-cval">${esc(String(formatar(v)))}</text>`
         + `<text x="${x + L / 2}" y="${topo + H + 16}" class="bi-cdia">${esc(k)}</text>`;
     }).join('');
     return `<div class="bi-painel"><div class="bi-titulo">${esc(titulo)}</div>
-      <div class="bi-sublegenda"><span class="bi-ponto" style="background:#e8693a"></span>${esc(unidade)} no dia
-        <span class="bi-tracejado"></span>média do período (${media.toFixed(1).replace('.', ',')})</div>
+      <div class="bi-sublegenda"><span class="bi-ponto" style="background:${cor}"></span>${esc(unidade)} no dia
+        <span class="bi-tracejado"></span>média do período (${esc(textoMedia)})</div>
       <div class="bi-rolar"><svg width="${larg}" height="${topo + H + 26}" role="img" aria-label="${esc(titulo)}">
         <line x1="0" x2="${larg}" y1="${topo + H}" y2="${topo + H}" stroke="#ccc"/>
         ${cols}
@@ -278,6 +304,9 @@ window.Analise = (() => {
         : { texto: 'Equip. parados: nenhum' },
       { texto: `H. paradas: ${h(a.minParados)}${a.minutosPorMotivo[0] ? ` · maior motivo: ${a.minutosPorMotivo[0][0]} (${h(a.minutosPorMotivo[0][1])})` : ''}` },
     ];
+    t.push(a.bloqueios.length
+      ? { texto: `Espera por bloqueio: ${h(a.minBloqueio)} em ${a.bloqueios.length} vez(es)${a.bloqueioPorMotivo[0] ? ` · maior: ${a.bloqueioPorMotivo[0][0]} (${h(a.bloqueioPorMotivo[0][1])})` : ''}` }
+      : { texto: 'Espera por bloqueio: nenhuma' });
     if (a.atividades[0]) t.push({ texto: `Ativ. + rotineira: ${a.atividades[0][0]} (${a.atividades[0][1]}x)` });
     const totalTipos = a.prevCorr.reduce((x, [, v]) => x + v, 0);
     if (totalTipos) t.push({ texto: `Tipo: ${a.prevCorr.slice(0, 3).map(([k, v]) => `${k} ${Math.round(v / totalTipos * 100)}%`).join(' · ')}` });
@@ -335,6 +364,8 @@ window.Analise = (() => {
     tab('Equip. parados/manut.', ['Equip.', 'Status', 'Data', 'Quem'],
       [...a.equipParados, ...a.equipManutencao].map((e) => [e.equipamento, e.status, fmtDate(e.data), e.pessoa]));
     tab('H. paradas por motivo', ['Motivo', 'Horas'], a.minutosPorMotivo.map(([m, v]) => [m, h(v)]), 8);
+    tab('Espera por bloqueio', ['Data', 'Das', 'Às', 'Tempo', 'Justificativa', 'Quem'],
+      a.bloqueios.map((b) => [fmtDate(b.data), b.inicio, b.fim, h(b.minutos), b.motivo, b.pessoa]), 15);
     tab('Em andamento (menor %)', ['OS', 'TAG', 'Desc.', '%', 'Quem'],
       a.emAndamento.slice().sort((x, z) => x.execucao - z.execucao).map((t) => [t.os, t.tag, t.descricao, `${t.execucao}%`, t.pessoa]));
     const paginas = doc.getNumberOfPages();
@@ -352,6 +383,20 @@ window.Analise = (() => {
         <span class="bi-trilho"><span style="width:${Math.max(2, Math.round((v / max) * 100))}%"></span></span>
         <span class="bi-num">${esc(String(formatar(v)))}</span></div>`).join('')}</div>` : '<div class="empty">Nada no período.</div>';
   };
+
+  /** O que foi escrito nos desvios "Outro", contado sem diferença de maiúscula e espaço. */
+  function contarOutros(ocorrencias) {
+    const m = new Map();
+    ocorrencias.forEach((o) => {
+      if (!o.tipoOutro) return;
+      const texto = o.tipoOutro.replace(/\s+/g, ' ');
+      const k = texto.toLowerCase();
+      const atual = m.get(k) || [texto, 0];
+      atual[1] += 1;
+      m.set(k, atual);
+    });
+    return [...m.values()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  }
 
   const tabela = (cabecalho, linhas) => (linhas.length ? `
     <div class="bi-tabela"><table><thead><tr>${cabecalho.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
@@ -383,6 +428,7 @@ window.Analise = (() => {
           ${cartao('Operando', a.equipOperando.length, 'green')}
           ${cartao('H. paradas', h(a.minParados), 'red', `${a.paradas.length} parada(s)`)}
           ${cartao('Desvios', a.ocorrencias.length)}
+          ${cartao('Espera bloqueio', h(a.minBloqueio), 'amber', `${a.bloqueios.length} vez(es)`)}
           ${cartao('Dias c/ RDO', a.dias.length)}
         </div>
         <div class="btn-row">
@@ -407,6 +453,13 @@ window.Analise = (() => {
         ${barrasH('H. paradas por motivo', a.minutosPorMotivo, h)}
         ${barrasH('RDOs por pessoa', a.pessoas.map((p) => [p.pessoa, p.rdos]))}
         ${barrasH('Desvios por tipo', a.ocorrenciasPorTipo)}
+        ${a.ocorrencias.some((o) => o.tipoOutro) ? barrasH('Desvios "Outro" (o que foi escrito)', contarOutros(a.ocorrencias)) : ''}
+
+        <div class="section-label">Espera por bloqueio · ${esc(h(a.minBloqueio))}</div>
+        ${colunasDia('Espera por bloqueio por dia', a.bloqueioPorDia.map(([d, m]) => [fmtDate(d).slice(0, 5), m]), 'Tempo de espera', h, '#e0a419')}
+        ${barrasH('Espera por bloqueio por justificativa', a.bloqueioPorMotivo.slice(0, 8), h)}
+        ${tabela(['Data', 'Das', 'Às', 'Tempo', 'Justificativa', 'Quem'],
+          a.bloqueios.map((b) => [fmtDate(b.data), b.inicio, b.fim, h(b.minutos), b.motivo, b.pessoa]))}
 
         <div class="section-label">Por pessoa</div>
         ${tabela(['Pessoa', 'RDOs', 'Tar.', 'Exec.', 'Andam.', 'H. par.', 'Últ. RDO'],
@@ -501,6 +554,7 @@ ${linhas.map((l) => `<Row>${l.map(cel).join('')}</Row>`).join('\n')}
       ['Execução média (%)', a.mediaExecucao], ['Equipamentos parados', a.equipParados.length],
       ['Equipamentos em manutenção', a.equipManutencao.length], ['Equipamentos operando', a.equipOperando.length],
       ['Horas paradas', h(a.minParados)], ['Paradas', a.paradas.length], ['Desvios', a.ocorrencias.length],
+      ['Horas de espera por bloqueio', h(a.minBloqueio)], ['Bloqueios', a.bloqueios.length],
       ['Gerado em', new Date().toLocaleString('pt-BR')],
     ];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -518,8 +572,12 @@ ${aba('Equipamentos', ['Data', 'Nº RDO', 'Pessoa', 'Equipamento', 'Status', 'Ho
     a.equipamentos.map((e) => [fmtDate(e.data), e.rdo, e.pessoa, e.equipamento, e.status, e.horimetroIni, e.horimetroFim]))}
 ${aba('Horas paradas', ['Data', 'Nº RDO', 'Pessoa', 'Início', 'Fim', 'Horas', 'Motivo', 'Observação'],
     a.paradas.map((p) => [fmtDate(p.data), p.rdo, p.pessoa, p.inicio, p.fim, h(p.minutos), p.motivo, p.obs]))}
-${aba('Desvios', ['Data', 'Nº RDO', 'Pessoa', 'Hora', 'Tipo', 'Descrição', 'Local do desvio', 'Local do RDO'],
-    a.ocorrencias.map((o) => [fmtDate(o.data), o.rdo, o.pessoa, o.hora, o.tipo, o.descricao, o.onde, o.local]))}
+${aba('Desvios', ['Data', 'Nº RDO', 'Pessoa', 'Hora', 'Tipo', 'Outro (escrito)', 'Descrição', 'Local do desvio', 'Local do RDO'],
+    a.ocorrencias.map((o) => [fmtDate(o.data), o.rdo, o.pessoa, o.hora, o.tipo, o.tipoOutro, o.descricao, o.onde, o.local]))}
+${aba('Bloqueios', ['Data', 'Nº RDO', 'Pessoa', 'Início', 'Fim', 'Horas', 'Minutos', 'Justificativa', 'Local do RDO'],
+    a.bloqueios.map((b) => [fmtDate(b.data), b.rdo, b.pessoa, b.inicio, b.fim, h(b.minutos), b.minutos, b.motivo, b.local]))}
+${aba('Bloqueio por dia', ['Data', 'Horas de espera', 'Minutos de espera'],
+    a.bloqueioPorDia.map(([d, m]) => [fmtDate(d), h(m), m]))}
 </Workbook>`;
     return new Blob(['﻿', xml], { type: 'application/vnd.ms-excel' });
   }

@@ -40,7 +40,7 @@ window.Whatsapp = (() => {
       partes.push(`*DESVIOS DO DIA* (${desvios.length})`);
       desvios.slice(0, MAX_DESVIOS).forEach((o) => {
         const quando = [o.time, curto(o.location, 40)].filter(Boolean).join(' · ');
-        partes.push(`• ${o.type || 'Sem tipo'}: ${curto(o.description, 100)}${quando ? ` (${quando})` : ''}`);
+        partes.push(`• ${window.Store?.tipoDesvio?.(o) || o.type || 'Sem tipo'}: ${curto(o.description, 100)}${quando ? ` (${quando})` : ''}`);
       });
       const mais = desvios.length - MAX_DESVIOS;
       if (mais > 0) partes.push(`… e mais ${mais} ${mais > 1 ? 'desvios' : 'desvio'} no PDF do RDO`);

@@ -255,7 +255,7 @@ window.Pdf = (() => {
     const partes = [];
     if (!semDesvios) {
       (rdo.occurrences || []).forEach((o, i) => {
-        const texto = [[o.time, o.type].filter(Boolean).join(' '), o.description, o.location].filter(Boolean).join(' — ');
+        const texto = [[o.time, window.Store?.tipoDesvio?.(o) || o.type].filter(Boolean).join(' '), o.description, o.location].filter(Boolean).join(' — ');
         if (texto) partes.push([`Desvio ${i + 1}`, texto]);
       });
     }
@@ -300,7 +300,7 @@ window.Pdf = (() => {
 
   /** Uma linha por desvio, para o bloco do Relatório de Campo: "1) tipo — hora — local — descrição". */
   function linhasDesvios(lista) {
-    return lista.map((o, i) => `${i + 1}) ${[o.type || 'Sem tipo', o.time, o.location, o.description]
+    return lista.map((o, i) => `${i + 1}) ${[window.Store?.tipoDesvio?.(o) || o.type || 'Sem tipo', o.time, o.location, o.description]
       .map((v) => String(v || '').trim()).filter(Boolean).join(' — ')}`);
   }
 

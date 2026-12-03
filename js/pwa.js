@@ -186,6 +186,11 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    v58: [
+      'Desvios: o último tipo da lista é Outro (escrever qual). Escolha Outro e escreva o desvio na linha Qual desvio?. Na planilha da Análise o que foi escrito sai na coluna Outro (escrito).',
+      'Análise dos RDOs: tempo de espera por bloqueio no período, com gráfico por dia, por justificativa e a lista de cada bloqueio. Também na planilha, nas abas Bloqueios e Bloqueio por dia.',
+      'Gerar Relatório: o botão verde copia o relatório escrito para colar no WhatsApp; o laranja envia o PDF.',
+    ],
     v57: [
       'APK 1.18: traz a escolha de equipamentos pela lista do cliente.',
       'Equipamentos: o botão Escolher da lista mostra as máquinas da lista do cliente, em grupos e com busca por frota, modelo ou TAG. Marque as do dia e toque em Adicionar marcados. Digitar outro serve para o que não está na lista. A lista chega sozinha ao aparelho quando ele tem internet.',

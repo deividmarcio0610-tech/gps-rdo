@@ -117,6 +117,17 @@ window.Store = (() => {
     return etapas;
   }
 
+  /**
+   * Tipo do desvio para mostrar (pedido de 03/12/2026: lista fixa e uma linha aberta). Desvio
+   * "Outro" guarda o que foi escrito em `tipoOutro`; o `type` continua "Outro", para a contagem
+   * por tipo (Análise e Power BI) não espalhar em vários nomes.
+   */
+  function tipoDesvio(o) {
+    const tipo = String(o?.type || '').trim();
+    const escrito = String(o?.tipoOutro || '').trim();
+    return tipo === 'Outro' && escrito ? `Outro: ${escrito}` : tipo;
+  }
+
   /** Frase do bloqueio para as observações do RDO Final ('' quando não há bloqueio). */
   function fraseDoBloqueio(conta) {
     if (!conta) return '';
@@ -379,6 +390,7 @@ window.Store = (() => {
     get rdos() { return db.rdos; },
 
     uid,
+    tipoDesvio,
     ETAPAS,
     HORAS_MODELO,
     ETAPA_EXECUCAO,

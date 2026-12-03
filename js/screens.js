@@ -984,8 +984,12 @@ window.Screens = (() => {
   // Pedido de 24/11/2026: "Ocorrências" viraram "Desvios" em toda a interface. O dado continua
   // em rdo.occurrences, sem migração. "Segurança" saiu da lista; desvio antigo com esse tipo
   // (ou outro fora da lista) continua aparecendo e, na correção, o tipo dele vira opção.
-  const TIPOS_DESVIO = ['Alteração na programação', 'Falta de material', 'Falta de mão de obra', 'Falta de tempo',
-    'Falta ou atraso de documento', 'Equipamento', 'Clima', 'Outro'];
+  // Pedido de 03/12/2026 (Tiago): lista fixa dos desvios mais comuns ("top 5", ele vai dizer
+  // quais) e uma linha aberta. Para trocar a lista, mude só TIPOS_FIXOS: "Outro" fica sempre por
+  // último e abre o campo "Qual desvio?" (guardado em tipoOutro; o type continua "Outro").
+  const TIPOS_FIXOS = ['Alteração na programação', 'Falta de material', 'Falta de mão de obra', 'Falta de tempo',
+    'Falta ou atraso de documento', 'Equipamento', 'Clima'];
+  const TIPOS_DESVIO = [...TIPOS_FIXOS, 'Outro'];
   function tiposDesvio(atual = '') {
     return atual && !TIPOS_DESVIO.includes(atual) ? [...TIPOS_DESVIO, atual] : TIPOS_DESVIO.slice();
   }
@@ -994,16 +998,31 @@ window.Screens = (() => {
     const trava = travado(rdo);
     // mesma folha para registrar e para corrigir (toque no desvio)
     const campos = (o = {}) => [
-      { key: 'type', label: 'Tipo', type: 'select', options: [{ value: '', label: 'Selecione' }, ...tiposDesvio(o.type)], value: o.type || '' },
+      { key: 'type', label: 'Tipo', type: 'select', options: [{ value: '', label: 'Selecione' }, ...tiposDesvio(o.type).map((t) => (t === 'Outro' ? { value: t, label: 'Outro (escrever qual)' } : t))], value: o.type || '' },
+      { key: 'tipoOutro', label: 'Qual desvio?', placeholder: 'Escreva o tipo do desvio', value: o.tipoOutro || '' },
       { key: 'description', label: 'Descrição', type: 'textarea', placeholder: 'O que aconteceu', value: o.description || '' },
       { key: 'time', label: 'Hora', type: 'time', value: o.time || '' },
       { key: 'location', label: 'Local', placeholder: 'Onde aconteceu', value: o.location || '' },
     ];
+    // a linha "Qual desvio?" só aparece com Outro escolhido
+    const aoAbrir = (scrim) => {
+      const tipo = scrim.querySelector('[data-key="type"]');
+      const linha = scrim.querySelector('[data-key="tipoOutro"]')?.closest('.field');
+      if (!tipo || !linha) return;
+      const mostrar = () => { linha.hidden = tipo.value !== 'Outro'; };
+      tipo.addEventListener('change', () => {
+        mostrar();
+        if (tipo.value === 'Outro') linha.querySelector('input').focus();
+      });
+      mostrar();
+    };
     const ler = (valores) => {
       if (!valores.type) { toast('Informe o tipo do desvio.'); return null; }
+      const outro = valores.type === 'Outro' ? String(valores.tipoOutro || '').trim().replace(/\s+/g, ' ').slice(0, 60) : '';
+      if (valores.type === 'Outro' && !outro) { toast('Escreva qual é o desvio.'); return null; }
       const desc = String(valores.description || '').trim();
       if (!desc) { toast('Informe a descrição do desvio.'); return null; }
-      return { type: valores.type, description: desc, time: valores.time || '', location: valores.location || '' };
+      return { type: valores.type, tipoOutro: outro, description: desc, time: valores.time || '', location: valores.location || '' };
     };
     return {
       titulo: TITULOS.occurrences,
@@ -1017,14 +1036,14 @@ window.Screens = (() => {
                 <div class="name">${esc(o.description)}</div>
                 <div class="sub">${esc([o.time, o.location].filter(Boolean).join(' · ') || '—')}</div>
               </button>
-              <span class="badge red">${esc(o.type || '—')}</span>
+              <span class="badge red">${esc(Store.tipoDesvio(o) || '—')}</span>
               ${trava ? '' : `<button class="del" data-del="${i}" aria-label="Remover">${icon('trash', 17)}</button>`}
             </div>`).join('')}
         ${rdo.occurrences.length && !trava ? '<p class="dica">Toque no desvio para corrigir.</p>' : ''}`,
       bind(root) {
         if (trava) return;
         root.querySelector('[data-act="add"]')?.addEventListener('click', async () => {
-          const valores = await sheet({ title: 'Registrar Desvio', fields: campos(), submit: 'Registrar' });
+          const valores = await sheet({ title: 'Registrar Desvio', fields: campos(), submit: 'Registrar', onOpen: aoAbrir });
           const item = valores && ler(valores);
           if (!item) return;
           if (!gravar(rdo, (d) => { d.occurrences.push(item); })) return;
@@ -1035,7 +1054,7 @@ window.Screens = (() => {
         root.querySelectorAll('[data-editar]').forEach((b) => {
           b.addEventListener('click', async () => {
             const i = Number(b.dataset.editar);
-            const valores = await sheet({ title: 'Corrigir desvio', fields: campos(rdo.occurrences[i]), submit: 'Salvar' });
+            const valores = await sheet({ title: 'Corrigir desvio', fields: campos(rdo.occurrences[i]), submit: 'Salvar', onOpen: aoAbrir });
             const item = valores && ler(valores);
             if (!item) return;
             if (!gravar(rdo, (d) => { d.occurrences[i] = { ...d.occurrences[i], ...item }; })) return;
@@ -1340,8 +1359,9 @@ window.Screens = (() => {
     const aba = ABAS_RELATORIO[abaAtual()];
     return `
       <p class="dica">${esc(aba.texto)}</p>
-      <button class="btn block" data-act="enviar-pdf" style="background:#25D366;color:#fff">${icon('whatsapp', 18)}<span>Enviar ${esc(aba.rotulo)}${abaAtual() === 'campo' ? ' com fotos' : ''} (WhatsApp)</span></button>
-      <button class="btn primary block" data-act="pdf">${icon('output', 18)}Abrir ${esc(aba.rotulo)} em PDF</button>
+      <button class="btn block" data-act="copiar" style="background:#25D366;color:#fff">${icon('copy', 18)}<span>Copiar relatório escrito (WhatsApp)</span></button>
+      <button class="btn primary block" data-act="enviar-pdf">${icon('output', 18)}<span>Enviar ${esc(aba.rotulo)} em PDF${abaAtual() === 'campo' ? ' com fotos' : ''}</span></button>
+      <button class="btn ghost block" data-act="pdf">${icon('output', 16)}Abrir ${esc(aba.rotulo)} em PDF</button>
       <button class="btn ghost block" data-act="baixar-pdf">${icon('download', 16)}Baixar ${esc(aba.rotulo)} em PDF</button>`;
   }
 
@@ -1404,7 +1424,6 @@ window.Screens = (() => {
         </div>
 
         <button class="btn ghost block" data-act="whats">${icon('whatsapp', 16)}Enviar só o texto pelo WhatsApp</button>
-        <button class="btn ghost block" data-act="copiar">${icon('copy', 16)}Copiar resumo em texto</button>
         ${window.Conta?.ativo?.() ? `<button class="btn ghost block" data-act="central">${icon('upload', 16)}Enviar para a central</button>` : ''}
         ${travado(rdo)
           ? `${avisoTravado(rdo)}<button class="btn ghost block" data-act="reabrir">${icon('unlock', 16)}Reabrir RDO para mudar</button>`
@@ -1427,6 +1446,18 @@ window.Screens = (() => {
           const aberto = Store.find(id);
           if (aberto) toast(`RDO ${aberto.number} aberto.`);
         }, rdo.id);
+
+        // relatório escrito (o mesmo texto do WhatsApp) na área de transferência
+        const copiarResumo = async () => {
+          const resultado = await Whatsapp.copiar(rdo);
+          if (resultado === true) { toast('Relatório escrito copiado. Cole no WhatsApp.'); return; }
+          // sem acesso à área de transferência: mostra o texto para copiar à mão
+          await sheet({
+            title: 'Copie o relatório escrito',
+            fields: [{ key: 'texto', label: 'Relatório do RDO', type: 'textarea', value: resultado }],
+            submit: 'Fechar',
+          });
+        };
 
         // ---- abas RDO Final / Relatório de Campo: cada uma com os botões do PDF dela
         const painel = root.querySelector('#rel-painel');
@@ -1479,7 +1510,11 @@ window.Screens = (() => {
           // 1º toque monta o PDF; 2º toque compartilha (o Safari só deixa dentro de um toque).
           const btnEnviar = painel.querySelector('[data-act="enviar-pdf"]');
           const rotulo = btnEnviar.querySelector('span');
-          const textoBotao = `Enviar ${aba.rotulo}${formato === 'campo' ? ' com fotos' : ''} (WhatsApp)`;
+          const textoBotao = `Enviar ${aba.rotulo} em PDF${formato === 'campo' ? ' com fotos' : ''}`;
+
+          // pedido de 01/12/2026 (Tiago): o botão verde só copia o relatório escrito, para colar
+          // no WhatsApp; o laranja fica para o PDF
+          painel.querySelector('[data-act="copiar"]').addEventListener('click', copiarResumo);
           let pronto = null;
           const legenda = `${aba.rotulo} — RDO ${rdo.number} - ${fmtDate(rdo.date)}${rdo.location ? ` - ${rdo.location}` : ''}`;
           const depois = (r) => {
@@ -1531,7 +1566,7 @@ window.Screens = (() => {
         root.querySelector('[data-act="whats"]').addEventListener('click', async () => {
           const valores = await sheet({
             title: 'Enviar só o texto',
-            text: 'O texto resumido do RDO será aberto no WhatsApp (sem as fotos; para mandar as fotos use o botão "Enviar ... com fotos" da aba). Deixe o número em branco para escolher o contato no aplicativo.',
+            text: 'O texto resumido do RDO será aberto no WhatsApp (sem as fotos; para mandar as fotos use o botão laranja "Enviar ... em PDF com fotos" da aba). Deixe o número em branco para escolher o contato no aplicativo.',
             fields: [
               { key: 'telefone', label: 'Número com DDD (opcional)', placeholder: 'Ex.: 18997123456' },
             ],
@@ -1572,16 +1607,6 @@ window.Screens = (() => {
           app.render();
         });
 
-        root.querySelector('[data-act="copiar"]').addEventListener('click', async () => {
-          const resultado = await Whatsapp.copiar(rdo);
-          if (resultado === true) { toast('Resumo copiado.'); return; }
-          // sem acesso à área de transferência: mostra o texto para copiar à mão
-          await sheet({
-            title: 'Copie o resumo',
-            fields: [{ key: 'texto', label: 'Resumo do RDO', type: 'textarea', value: resultado }],
-            submit: 'Fechar',
-          });
-        });
       },
     };
   }
