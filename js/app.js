@@ -28,7 +28,7 @@
   // que também não cria RDO. Na v56 ela abria por Equipamentos, que cria ou reaproveita o
   // rascunho do dia como qualquer seção; um RDO em branco fica fora do relatório junto do dia
   // (Mestre.juntarDoDia).
-  const SEM_RDO = new Set(['home', 'reports', 'backup', 'month', 'roster', 'conta', 'equipe', 'controle', 'analise', 'galeria', 'equipamentos', 'sair']);
+  const SEM_RDO = new Set(['home', 'reports', 'backup', 'month', 'roster', 'conta', 'equipe', 'controle', 'analise', 'galeria', 'equipamentos', 'sair', 'n3']);
 
   // APK sempre da última versão publicada no GitHub (fora do service worker do site)
   const APK_URL = 'https://github.com/deividmarcio0610-tech/gps-rdo/releases/latest/download/GPS-RDO.apk';

@@ -122,6 +122,9 @@ window.Store = (() => {
    * "Outro" guarda o que foi escrito em `tipoOutro`; o `type` continua "Outro", para a contagem
    * por tipo (Análise e Power BI) não espalhar em vários nomes.
    */
+  /** O RDO tem N3 que ainda vale (não apagado)? Esse RDO não pode ser apagado. */
+  const temN3 = (rdo) => (Array.isArray(rdo?.n3) ? rdo.n3 : []).some((x) => x && x.apagado !== true);
+
   function tipoDesvio(o) {
     const tipo = String(o?.type || '').trim();
     const escrito = String(o?.tipoOutro || '').trim();
@@ -172,7 +175,7 @@ window.Store = (() => {
   /** Rascunho nunca preenchido: limpa os valores que a versão antiga marcava sozinha. */
   function limparRascunhoAntigo(r) {
     const vazio = r && r.status === 'draft' && !r.supervisor && !r.notes && !r.location && !r.maintenanceType
-      && ['workforce', 'equipmentList', 'tasks', 'occurrences', 'stoppages', 'photos'].every((k) => !r[k]?.length);
+      && ['workforce', 'equipmentList', 'tasks', 'occurrences', 'stoppages', 'photos', 'n3'].every((k) => !r[k]?.length);
     if (!vazio) return r;
     const padroes = { shift: 'A', weather: 'Sol', startTime: '07:00', endTime: '17:00', contractId: 'c1', contractName: 'Contrato Mina Norte' };
     for (const [k, v] of Object.entries(padroes)) if (r[k] === v) r[k] = '';
@@ -228,6 +231,9 @@ window.Store = (() => {
     for (const k of ['workforce', 'equipmentList', 'tasks', 'occurrences', 'stoppages', 'photos']) {
       if (!Array.isArray(x[k])) x[k] = [];
     }
+    // N3 (pedido de 03/12/2026): lista de relatos de segurança do RDO; RDO antigo começa vazio.
+    // A limpeza item por item fica com o N3 (js/n3.js); sem ele, só garante a lista.
+    x.n3 = window.N3 ? window.N3.normalizarLista(x.n3) : (Array.isArray(x.n3) ? x.n3 : []);
     const guardadas = Array.isArray(x.etapas) ? x.etapas : [];
     x.etapas = ETAPAS.map((_, i) => ({ inicio: '', fim: '', ...(guardadas[i] || {}) }));
     // Bloqueio do dia, lançado em Etapas do Dia: { inicio, fim, motivo }. O fim da execução
@@ -354,6 +360,7 @@ window.Store = (() => {
       occurrences: [],
       stoppages: [],  // horas paradas: { id, start, end, reason, note }
       photos: [],
+      n3: [],  // relatos de segurança (N3): ver js/n3.js
     };
   }
 
@@ -391,6 +398,7 @@ window.Store = (() => {
 
     uid,
     tipoDesvio,
+    temN3,
     ETAPAS,
     HORAS_MODELO,
     ETAPA_EXECUCAO,
@@ -512,6 +520,8 @@ window.Store = (() => {
       recarregarSeMudou();
       const rdo = db.rdos.find((r) => r.id === id);
       if (!rdo) return false;
+      // RDO com N3 não sai do banco: o relato de segurança não pode sumir junto (pedido de 03/12/2026)
+      if (!soLocal && temN3(rdo)) return false;
       const antes = { rdos: db.rdos, ultimos: { ...(db.ultimos || {}) } };
       marcarNumero(rdo.number);
       db.rdos = db.rdos.filter((r) => r.id !== id);

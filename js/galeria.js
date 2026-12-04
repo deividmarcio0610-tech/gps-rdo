@@ -59,11 +59,12 @@ window.Galeria = (() => {
       const r = x.json || {};
       (r.photos || []).forEach((p, i) => {
         if (!p) return;
-        const atv = atividadeDa(p, r);
+        // foto do N3 (pedido de 03/12/2026) fica num grupo só dela
+        const atv = p.n3 ? null : atividadeDa(p, r);
         fotos.push({
           docId: x.docId, idx: i, pessoa: quem(x), dia: p.date || r.date || '', hora: p.time || '',
           rdo: r.number || '', local: r.location || '', desc: String(p.desc || '').trim(),
-          atividade: atv, grupo: rotuloAtividade(atv), gps: p.latitude != null,
+          atividade: atv, grupo: p.n3 ? 'N3 · Segurança' : rotuloAtividade(atv), gps: p.latitude != null,
         });
       });
     });

@@ -396,12 +396,34 @@ window.Conta = (() => {
    * Troca a versão deste aparelho pela do banco (correção do supervisor, edição feita em
    * outro celular): texto, listas e fotos. As fotos que saíram do RDO saem do aparelho.
    */
+  /**
+   * N3 (pedido de 03/12/2026): o RDO inteiro vem do banco, mas os relatos de segurança se
+   * juntam item por item (N3.mesclar), para a correção feita aqui (tratamento, análise, foto
+   * do N3) não sumir quando o outro lado tem uma versão mais nova do RDO. Devolve a lista
+   * junta, as fotos de N3 que só existem aqui e se ficou algo daqui que ainda precisa subir.
+   */
+  function mesclarN3(local, remoto) {
+    if (!window.N3) return { n3: Array.isArray(remoto?.n3) ? remoto.n3 : [], fotos: [], mudou: false };
+    const n3 = N3.mesclar(local?.n3, remoto?.n3);
+    const doBanco = N3.normalizarLista(remoto?.n3);
+    const vivos = new Set(n3.filter((x) => !x.apagado).map((x) => x.id));
+    const fases = new Set((remoto?.photos || []).filter((p) => p?.n3?.id).map((p) => `${p.n3.id}|${p.n3.fase}`));
+    const fotos = (local?.photos || []).filter((p) => p?.n3?.id && vivos.has(p.n3.id) && !fases.has(`${p.n3.id}|${p.n3.fase}`));
+    const mudou = fotos.length > 0 || JSON.stringify(n3) !== JSON.stringify(doBanco);
+    return { n3, fotos, mudou };
+  }
+
   async function trazerVersao(local, registro) {
     const { rdo, novas } = await montarDoBanco(registro, local);
+    const juntos = mesclarN3(local, rdo);
+    rdo.n3 = juntos.n3;
+    rdo.photos = [...rdo.photos, ...juntos.fotos];
     const ficam = new Set(rdo.photos.map((p) => p.foto).filter(Boolean));
     const sobras = (local.photos || []).filter((p) => p.foto && !ficam.has(p.foto));
     const ok = Store.update(local.id, (x) => {
       Object.assign(x, rdo);
+      // ficou N3 daqui que o banco não tem: carimbo novo para subir na próxima volta
+      if (juntos.mudou) x.atualizado = Math.max(Date.now(), (Number(rdo.atualizado) || 0) + 1);
       delete x._fora;
     });
     if (!ok) { Fotos.remover(novas); return false; }
@@ -1400,7 +1422,7 @@ window.Conta = (() => {
     entrar, cadastrar, esqueci, sair, concluirCadastroPendente,
     enviarTudo, sincronizar, agendar, recuperar, apagarNaNuvem,
     pendentes, comErro, statusSync, textoStatus,
-    abrirDoBanco,
+    abrirDoBanco, mesclarN3,
     tela, telaSair, ligarAssinatura,
     get sessao() { return sessao; },
   };

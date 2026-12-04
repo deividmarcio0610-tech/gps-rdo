@@ -23,6 +23,8 @@ window.Analise = (() => {
   let erro = '';
 
   const chave = () => `${de}|${ate}`;
+  // painel aberto: 'rdo' (RDOs) ou 'n3' (pedido de 03/12/2026: análise do N3 igual à do RDO)
+  let painel = 'rdo';
 
   async function carregar(app) {
     if (cache.chave === chave() || carregando) return;
@@ -209,6 +211,67 @@ window.Analise = (() => {
       minParados: paradas.reduce((s, p) => s + p.minutos, 0),
       finalizados: rdos.filter((r) => r.status === 'Finalizado').length,
       mediaExecucao: unicas.length ? Math.round(unicas.reduce((s, t) => s + t.execucao, 0) / unicas.length) : 0,
+      n3: levantarN3(ordenada, [...dias.keys()]),
+    };
+  }
+
+  /**
+   * N3 do período (pedido de 03/12/2026): levantamentos, situação, nível, categoria e quem
+   * mais registrou. Conta o relato pela pessoa que registrou (autor do N3). Lápide não conta.
+   */
+  function levantarN3(ordenada, diasComRdo = []) {
+    const hoje = hojeIso();
+    const nomes = new Map((window.N3Base?.categorias || []).map((c) => [c.id, c.nome]));
+    const itens = [];
+    for (const x of ordenada) {
+      const r = x.json || {};
+      const lista = window.N3 ? window.N3.ativos(r) : [];
+      lista.forEach((n) => {
+        const d = new Date(n.criadoEm);
+        const data = Number.isNaN(d.getTime()) ? r.date
+          : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        itens.push({
+          data, rdo: r.number || '', pessoa: n.autor?.nome || quem(x), local: n.local || r.location || '', equipamento: n.equipamento || '',
+          descricao: n.descricao, grave: n.grave === 'sim', status: n.status, situacao: window.N3.ROTULO_STATUS[n.status] || n.status,
+          nivel: n.analise?.nivel || 'Sem análise', origem: n.analise ? (n.analise.nivelOrigem === 'conferido' ? 'Conferido' : 'Sugerido pelo app') : '',
+          categorias: (n.analise?.confirmadas || []).map((id) => nomes.get(id) || id),
+          responsavel: n.depois?.responsavel || '', prazo: n.depois?.prazo || '', acao: n.depois?.acao || '',
+          vencido: window.N3.vencido(n, hoje), encerrado: window.N3.encerrado(n),
+        });
+      });
+    }
+    const contar = (pegar) => {
+      const m = new Map();
+      itens.forEach((i) => [].concat(pegar(i)).forEach((k) => m.set(k, (m.get(k) || 0) + 1)));
+      return [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
+    };
+    const pessoas = new Map();
+    itens.forEach((i) => {
+      const p = pessoas.get(i.pessoa) || { pessoa: i.pessoa, total: 0, graves: 0, abertos: 0, fechados: 0, ultimo: '' };
+      p.total += 1;
+      if (i.grave) p.graves += 1;
+      if (i.encerrado) p.fechados += 1; else p.abertos += 1;
+      p.ultimo = i.data > p.ultimo ? i.data : p.ultimo;
+      pessoas.set(i.pessoa, p);
+    });
+    const porDia = new Map([...new Set([...diasComRdo, ...itens.map((i) => i.data)])].sort().map((d) => [d, 0]));
+    itens.forEach((i) => porDia.set(i.data, (porDia.get(i.data) || 0) + 1));
+    const ordemNivel = ['Crítico', 'Alto', 'Médio', 'Baixo', 'Sem análise'];
+    const porNivel = contar((i) => i.nivel).sort((a, b) => ordemNivel.indexOf(a[0]) - ordemNivel.indexOf(b[0]));
+    return {
+      itens,
+      total: itens.length,
+      abertos: itens.filter((i) => !i.encerrado).length,
+      fechados: itens.filter((i) => i.status === 'fechado').length,
+      vencidos: itens.filter((i) => i.vencido).length,
+      graves: itens.filter((i) => i.grave).length,
+      encaminhados: itens.filter((i) => i.status === 'encaminhado').length,
+      pessoas: [...pessoas.values()].sort((a, b) => b.total - a.total || a.pessoa.localeCompare(b.pessoa)),
+      porDia: [...porDia.entries()],
+      porStatus: contar((i) => i.situacao),
+      porNivel,
+      porCategoria: contar((i) => (i.categorias.length ? i.categorias : ['Sem análise'])),
+      porLocal: contar((i) => i.local || 'Sem local').slice(0, 8),
     };
   }
 
@@ -412,7 +475,7 @@ window.Analise = (() => {
     else {
       const a = levantar(cache.lista);
       const h = Store.fmtHoras;
-      corpo = `
+      corpo = painel === 'n3' ? corpoN3(a.n3) : `
         ${cache.doServidor ? '' : '<div class="aviso">Sem internet: números da última cópia guardada no aparelho.</div>'}
         <div class="bi-resumo"><strong>RESUMO</strong>
           <ul>${topicos(a).map((t) => `<li${t.critico ? ' class="bi-critico"' : ''}>${esc(t.texto)}</li>`).join('')}</ul></div>
@@ -477,6 +540,10 @@ window.Analise = (() => {
     return {
       titulo: 'Análise dos RDOs',
       html: `
+        <div class="btn-row bi-abas">
+          <button class="btn ${painel === 'rdo' ? 'primary' : 'ghost'}" data-painel="rdo">${icon('chart', 14)}RDOs</button>
+          <button class="btn ${painel === 'n3' ? 'primary' : 'ghost'}" data-painel="n3">${icon('shield', 14)}N3 · Segurança</button>
+        </div>
         <div class="form-grid">
           <div class="field"><label for="bi-de">De</label><input id="bi-de" type="date" value="${esc(de)}"></div>
           <div class="field"><label for="bi-ate">Até</label><input id="bi-ate" type="date" value="${esc(ate)}"></div>
@@ -492,6 +559,7 @@ window.Analise = (() => {
         <p class="dica">Todos os RDOs do banco no período. Tarefa e equipamento contam uma vez (último lançamento). RDO sem internet entra depois que sobe.</p>`,
       bind(root) {
         const mudar = (novoDe, novoAte) => { de = novoDe; ate = novoAte; app.render(); };
+        root.querySelectorAll('[data-painel]').forEach((b) => b.addEventListener('click', () => { painel = b.dataset.painel; app.render(); }));
         root.querySelector('#bi-de')?.addEventListener('change', (e) => { if (e.target.value) mudar(e.target.value, ate < e.target.value ? e.target.value : ate); });
         root.querySelector('#bi-ate')?.addEventListener('change', (e) => { if (e.target.value) mudar(de > e.target.value ? e.target.value : de, e.target.value); });
         root.querySelectorAll('[data-periodo]').forEach((b) => b.addEventListener('click', () => {
@@ -555,6 +623,7 @@ ${linhas.map((l) => `<Row>${l.map(cel).join('')}</Row>`).join('\n')}
       ['Equipamentos em manutenção', a.equipManutencao.length], ['Equipamentos operando', a.equipOperando.length],
       ['Horas paradas', h(a.minParados)], ['Paradas', a.paradas.length], ['Desvios', a.ocorrencias.length],
       ['Horas de espera por bloqueio', h(a.minBloqueio)], ['Bloqueios', a.bloqueios.length],
+      ['N3 registrados', a.n3.total], ['N3 abertos', a.n3.abertos], ['N3 vencidos', a.n3.vencidos], ['N3 com lesão ou risco grave', a.n3.graves],
       ['Gerado em', new Date().toLocaleString('pt-BR')],
     ];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -578,12 +647,68 @@ ${aba('Bloqueios', ['Data', 'Nº RDO', 'Pessoa', 'Início', 'Fim', 'Horas', 'Min
     a.bloqueios.map((b) => [fmtDate(b.data), b.rdo, b.pessoa, b.inicio, b.fim, h(b.minutos), b.minutos, b.motivo, b.local]))}
 ${aba('Bloqueio por dia', ['Data', 'Horas de espera', 'Minutos de espera'],
     a.bloqueioPorDia.map(([d, m]) => [fmtDate(d), h(m), m]))}
+${aba('N3', ['Data', 'Nº RDO', 'Quem registrou', 'Local', 'Equipamento', 'Relato', 'Lesão ou risco grave', 'Nível', 'Origem do nível', 'Categorias', 'Situação', 'Ação', 'Responsável', 'Prazo', 'Vencido'],
+    a.n3.itens.map((n) => [fmtDate(n.data), n.rdo, n.pessoa, n.local, n.equipamento, n.descricao, n.grave ? 'Sim' : 'Não', n.nivel, n.origem, n.categorias.join('; '), n.situacao, n.acao, n.responsavel, fmtDate(n.prazo), n.vencido ? 'Sim' : 'Não']))}
+${aba('N3 por pessoa', ['Pessoa', 'N3 registrados', 'Graves', 'Abertos', 'Fechados/cancelados', 'Último N3'],
+    a.n3.pessoas.map((p) => [p.pessoa, p.total, p.graves, p.abertos, p.fechados, fmtDate(p.ultimo)]))}
 </Workbook>`;
     return new Blob(['﻿', xml], { type: 'application/vnd.ms-excel' });
+  }
+
+  /** Painel BI do N3: o mesmo jeito do painel dos RDOs. */
+  function corpoN3(n) {
+    if (!n.total) {
+      return `${cache.doServidor ? '' : '<div class="aviso">Sem internet: números da última cópia guardada no aparelho.</div>'}
+        <div class="empty">Nenhum N3 registrado neste período.</div>`;
+    }
+    const top = n.pessoas[0];
+    const topicosN3 = [
+      `${n.total} N3 registrado(s) por ${n.pessoas.length} pessoa(s)`,
+      `Abertos: ${n.abertos} · fechados: ${n.fechados} · encaminhados à segurança: ${n.encaminhados}`,
+      n.vencidos ? `Vencidos (prazo passou): ${n.vencidos}` : 'Nenhum vencido',
+      `Com lesão ou risco grave: ${n.graves}`,
+      `Quem mais registrou: ${top.pessoa} (${top.total})`,
+      n.porCategoria[0] && n.porCategoria[0][0] !== 'Sem análise' ? `Categoria mais comum: ${n.porCategoria[0][0]} (${n.porCategoria[0][1]})` : '',
+    ].filter(Boolean);
+    return `
+      ${cache.doServidor ? '' : '<div class="aviso">Sem internet: números da última cópia guardada no aparelho.</div>'}
+      <div class="bi-resumo"><strong>RESUMO N3</strong>
+        <ul>${topicosN3.map((t, i) => `<li${(i === 2 && n.vencidos) || (i === 3 && n.graves) ? ' class="bi-critico"' : ''}>${esc(t)}</li>`).join('')}</ul></div>
+      <div class="bi-grade">
+        ${cartao('Levantamentos', n.total, '', 'N3 no período')}
+        ${cartao('Abertos', n.abertos, 'amber')}
+        ${cartao('Vencidos', n.vencidos, 'red', 'prazo passou')}
+        ${cartao('Graves', n.graves, 'red', 'lesão/risco grave')}
+        ${cartao('Fechados', n.fechados, 'green')}
+        ${cartao('Pessoas', n.pessoas.length, '', 'que registraram')}
+        ${cartao('Quem mais fez', top.total, 'green', top.pessoa)}
+      </div>
+      <div class="btn-row">
+        <button class="btn ghost" data-act="exportar">${icon('download', 16)}Excel (abas N3 e N3 por pessoa)</button>
+      </div>
+
+      <div class="section-label">Quem mais registrou</div>
+      ${barrasH('N3 por funcionário', n.pessoas.map((p) => [p.pessoa, p.total]))}
+
+      <div class="section-label">Gráficos</div>
+      ${colunasDia('N3 por dia', n.porDia.map(([d, q]) => [fmtDate(d).slice(0, 5), q]), 'N3', fmtNum, '#d64541')}
+      ${rosca('Situação', n.porStatus, 'N3', ['#e0a419', '#d64541', '#1f9d74', '#2f7bd6', '#e3709f', '#9a9a9a'])}
+      ${rosca('Nível (análise de apoio)', n.porNivel, 'N3', n.porNivel.map(([k]) => ({ Crítico: '#8b1e1e', Alto: '#d64541', Médio: '#e0a419', Baixo: '#1f9d74' }[k] || '#9a9a9a')))}
+      ${barrasH('Categorias de risco', n.porCategoria.slice(0, 10))}
+      ${barrasH('N3 por local', n.porLocal)}
+
+      <div class="section-label">Por pessoa</div>
+      ${tabela(['Pessoa', 'N3', 'Graves', 'Abertos', 'Fech./canc.', 'Último'],
+        n.pessoas.map((p) => [p.pessoa, p.total, p.graves, p.abertos, p.fechados, fmtDate(p.ultimo)]))}
+      <div class="section-label">Abertos · ${n.abertos}</div>
+      ${tabela(['Data', 'Quem', 'Relato', 'Nível', 'Situação', 'Responsável', 'Prazo'],
+        n.itens.filter((i) => !i.encerrado).map((i) => [fmtDate(i.data), i.pessoa, i.descricao.length > 80 ? `${i.descricao.slice(0, 80)}…` : i.descricao,
+          i.nivel, `${i.situacao}${i.vencido ? ' (vencido)' : ''}`, i.responsavel, fmtDate(i.prazo)]))}
+      <p class="dica">Nível é da análise de apoio do app (base genérica não revisada pela Segurança — uso somente em teste), salvo quando conferido por pessoa autorizada. Este painel mostra participação: quem registra mais N3 está ajudando a achar risco.</p>`;
   }
 
   function limpar() { cache = { chave: '', lista: [], doServidor: true }; erro = ''; }
   function aoEntrar() { if (!carregando) cache = { ...cache, chave: '' }; }
 
-  return { tela, limpar, aoEntrar, levantar, planilha, topicos, pdfResumo };
+  return { tela, limpar, aoEntrar, levantar, levantarN3, planilha, topicos, pdfResumo };
 })();

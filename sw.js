@@ -3,7 +3,7 @@
  * Estratégia — rede primeiro para o HTML (pega versão nova quando há internet),
  * cache primeiro para os demais arquivos, que só mudam junto com uma versão.
  */
-const VERSAO = 'gps-rdo-v58';
+const VERSAO = 'gps-rdo-v59';
 const ESSENCIAIS = [
   './',
   'index.html',
@@ -17,6 +17,9 @@ const ESSENCIAIS = [
   'js/mestre.js',
   'js/analise.js',
   'js/galeria.js',
+  'js/n3-base.js',
+  'js/n3.js',
+  'js/n3-telas.js',
   'js/store.js',
   'js/fotos.js',
   'js/ui.js',
@@ -36,6 +39,11 @@ const ESSENCIAIS = [
   'icons/apple-touch-icon.png',
   'icons/favicon-32.png',
 ];
+// Só arquivo conhecido do app entra no cache (qualquer outro GET do mesmo endereço passa direto).
+// A base é a pasta do sw.js, para valer também no site publicado numa subpasta.
+const BASE = self.location.href || `${self.location.origin}/`;
+const RAIZ = new URL('./', BASE).pathname;
+const CONHECIDOS = new Set(ESSENCIAIS.map((p) => new URL(p, BASE).pathname));
 
 self.addEventListener('install', (evento) => {
   evento.waitUntil(
@@ -74,8 +82,10 @@ self.addEventListener('fetch', (evento) => {
   // quando a rede demora demais ou quando o servidor responde com erro
   if (request.mode === 'navigate') {
     const daRede = fetch(request).then((resposta) => {
-      // só guarda como index.html o que for a página do app (um download, por exemplo, não)
-      if (resposta.ok && (resposta.headers.get('content-type') || '').includes('text/html')) {
+      // só guarda como index.html o que for a página do app (um download, outra página HTML do
+      // mesmo endereço ou um erro, não)
+      const daPagina = url.pathname === RAIZ || url.pathname === `${RAIZ}index.html`;
+      if (resposta.ok && daPagina && (resposta.headers.get('content-type') || '').includes('text/html')) {
         const copia = resposta.clone();
         caches.open(VERSAO).then((cache) => cache.put('index.html', copia));
       }
@@ -101,7 +111,8 @@ self.addEventListener('fetch', (evento) => {
     caches.match(request).then((emCache) => {
       if (emCache) return emCache;
       return fetch(request).then((resposta) => {
-        if (resposta.ok) {
+        // não guarda qualquer GET: só resposta boa de arquivo conhecido do app
+        if (resposta.ok && CONHECIDOS.has(url.pathname)) {
           const copia = resposta.clone();
           caches.open(VERSAO).then((cache) => cache.put(request, copia));
         }

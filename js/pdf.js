@@ -593,6 +593,31 @@ window.Pdf = (() => {
       y = doc.lastAutoTable.finalY + 4;
     }
 
+    // N3 (pedido de 03/12/2026): só no Relatório de Campo, numa tabela depois da folha. O RDO
+    // Final (folha do cliente) não leva N3.
+    const n3 = campo && window.N3 ? window.N3.ativos(rdo) : [];
+    if (n3.length) {
+      if (y > fim - 40) { doc.addPage(); y = 12; }
+      celula(doc, margem, y, larg - margem * 2, 6.4, `N3 · SEGURANÇA — RDO ${rdo.number || ''}`.trim(), rotulo);
+      const hora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+      doc.autoTable({
+        startY: y + 6.4, margin: { top: 12, bottom: 12, left: margem, right: margem },
+        head: [['Hora', 'Relato', 'Grave', 'Nível', 'Situação', 'Responsável', 'Prazo']],
+        body: n3.map((x) => [
+          hora(x.criadoEm), `${x.descricao}${x.autor?.nome ? `
+(${x.autor.nome})` : ''}`, x.grave === 'sim' ? 'Sim' : 'Não',
+          x.analise ? `${x.analise.nivel}
+(${x.analise.nivelOrigem === 'conferido' ? 'conferido por pessoa autorizada' : 'sugerido pelo app'})` : '—',
+          window.N3.ROTULO_STATUS[x.status] || x.status, x.depois?.responsavel || '', x.depois?.prazo ? x.depois.prazo.split('-').reverse().join('/') : '',
+        ]),
+        theme: 'grid', rowPageBreak: 'auto',
+        styles: { font: 'helvetica', fontSize: 7.5, cellPadding: PAD, overflow: 'linebreak', textColor: TINTA, lineColor: [0, 0, 0], lineWidth: FINA },
+        headStyles: { fillColor: LARANJA, textColor: BRANCO, fontStyle: 'bold' },
+        columnStyles: { 0: { cellWidth: 11 }, 1: { cellWidth: 70 }, 2: { cellWidth: 12 }, 3: { cellWidth: 28 } },
+      });
+      y = doc.lastAutoTable.finalY + 4;
+    }
+
     // Fotos só no Relatório de Campo, em anexo depois da folha. O RDO Final não leva foto
     // (pedido de 10/11/2026): é só a folha do cliente.
     if (campo && fotos.length) await fotosDoCampo(doc, fotos, y);

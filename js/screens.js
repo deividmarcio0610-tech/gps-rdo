@@ -26,6 +26,7 @@ window.Screens = (() => {
     equipment: 'Equipamentos',
     tasks: 'Tarefas Realizadas',
     occurrences: 'Desvios',
+    n3: 'N3 · Segurança',
     photos: 'Fotos do RDO',
     report: 'Gerar Relatório',
     reports: 'Apagar Relatórios',
@@ -176,7 +177,15 @@ window.Screens = (() => {
           <button class="action-card" data-go="equipment">${icon('truck')}Equipamentos${contagem('equipmentList')}</button>
           <button class="action-card" data-go="tasks">${icon('clipboard')}Tarefas Realizadas${contagem('tasks')}</button>
           <button class="action-card" data-go="occurrences">${icon('alert')}Desvios${contagem('occurrences')}</button>
-          <button class="action-card" data-go="photos">${icon('camera')}Fotos do RDO${contagem('photos')}</button>
+          <button class="action-card" data-go="n3">${icon('shield')}N3 · Segurança${(() => {
+            // pedido de 03/12/2026: relato de condição insegura / quase-acidente dentro do RDO
+            const n = rdo && window.N3 ? window.N3.ativos(rdo).length : 0;
+            return n ? `<span class="badge-count">${n}</span>` : '';
+          })()}</button>
+          <button class="action-card" data-go="photos">${icon('camera')}Fotos do RDO${(() => {
+            const n = rdo ? (rdo.photos || []).filter((p) => !p?.n3).length : 0;
+            return n ? `<span class="badge-count">${n}</span>` : '';
+          })()}</button>
           ${window.Conta?.ehMestre?.() ? `<button class="action-card" data-go="galeria">${icon('image')}Galeria de Fotos</button>` : ''}
           ${window.Conta?.ehMestre?.() ? `<button class="action-card" data-go="analise">${icon('chart')}Análise dos RDOs</button>` : ''}
           ${window.Conta?.ehMestre?.()
@@ -1140,6 +1149,8 @@ window.Screens = (() => {
   // -------------------------------------------------------------- fotos
 
   function photos(rdo) {
+    // foto do N3 fica na tela do N3 (pedido de 03/12/2026); aqui só as do RDO, com a posição real
+    const doRdo = rdo.photos.map((p, i) => ({ p, i })).filter(({ p }) => !p?.n3);
     return {
       titulo: TITULOS.photos,
       html: `
@@ -1155,9 +1166,9 @@ window.Screens = (() => {
           (quando o aparelho permite); da galeria entra com a data do arquivo, sem GPS. As fotos vão
           junto no PDF.
         </p>`}
-        ${rdo.photos.length === 0
+        ${doRdo.length === 0
           ? '<div class="empty-state">Nenhuma foto anexada.</div>'
-          : `<div class="photo-grid">${rdo.photos.map((p, i) => `
+          : `<div class="photo-grid">${doRdo.map(({ p, i }) => `
               <figure class="photo">
                 <img data-foto="${i}" alt="${esc(p.desc || 'Foto do RDO')}">
                 ${p.latitude != null ? `<span class="gps">${icon('gps', 9)} GPS</span>` : ''}
@@ -1692,6 +1703,11 @@ window.Screens = (() => {
                 );
                 if (!ok) return;
               }
+              // RDO com N3 não sai do banco (pedido de 03/12/2026): o relato de segurança não some
+              if (!soLocal && Store.temN3(rdo)) {
+                toast(`O RDO ${rdo.number} tem N3 registrado e não pode ser apagado. O N3 só sai pela conta principal.`);
+                return;
+              }
               if (!Store.remove(rdo.id, { soLocal })) { toast('Não foi possível apagar o relatório.'); return; }
               toast(soLocal ? `RDO ${rdo.number} saiu deste aparelho. No banco ele continua.` : `RDO ${rdo.number} apagado.`);
               app.render();
@@ -1953,7 +1969,10 @@ window.Screens = (() => {
   // página de sair (pedido de 10/11/2026): confirma e leva para a tela de entrar
   const sair = () => window.Conta.telaSair();
 
-  const mapa = { home, header, etapas, workforce, equipment, tasks, occurrences, stops, photos, report, reports, backup, month, roster, conta, equipe, controle, analise, galeria, equipamentos, sair };
+  // N3 (pedido de 03/12/2026): sem RDO aberto a tela pede para abrir ou criar (não cria escondido)
+  const n3 = (rdo) => (window.N3Telas ? window.N3Telas.tela(app, rdo) : home(rdo));
+
+  const mapa = { home, header, etapas, workforce, equipment, tasks, occurrences, stops, photos, report, reports, backup, month, roster, conta, equipe, controle, analise, galeria, equipamentos, sair, n3 };
 
   return {
     boot(appRef) { app = appRef; },
@@ -1963,6 +1982,7 @@ window.Screens = (() => {
       if (tela === 'equipe' || tela === 'controle') window.Mestre?.aoEntrar?.(tela);
       if (tela === 'analise') window.Analise?.aoEntrar?.();
       if (tela === 'galeria') window.Galeria?.aoEntrar?.();
+      if (tela === 'n3') window.N3Telas?.aoEntrar?.();
       // lista de equipamentos: sem lista no aparelho, pergunta ao banco (no máximo a cada 10 min)
       if (tela === 'equipment' || tela === 'equipamentos') {
         window.Equipamentos?.atualizar?.().then((r) => { if (r?.mudou) app?.renderSeguro?.(); });

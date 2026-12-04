@@ -96,9 +96,19 @@ window.Whatsapp = (() => {
       });
     }
 
-    if (rdo.photos.length) {
+    // N3 (pedido de 03/12/2026): só quantos e a situação; o relato não vai para o WhatsApp
+    const n3 = window.N3 ? window.N3.ativos(rdo) : [];
+    if (n3.length) {
+      const porStatus = new Map();
+      n3.forEach((x) => porStatus.set(x.status, (porStatus.get(x.status) || 0) + 1));
       partes.push('');
-      partes.push(`Fotos: ${rdo.photos.length} (vão no PDF do RDO)`);
+      partes.push(`*N3*: ${n3.length} registrado(s) (${[...porStatus].map(([s, n]) => `${n} ${window.N3.ROTULO_STATUS[s] || s}`).join(', ')})`);
+    }
+
+    const fotosRdo = (rdo.photos || []).filter((p) => !p?.n3);
+    if (fotosRdo.length) {
+      partes.push('');
+      partes.push(`Fotos: ${fotosRdo.length} (vão no PDF do RDO)`);
     }
 
     if (rdo.notes) {
