@@ -319,8 +319,19 @@ window.Conta = (() => {
   async function publicarUm(rdo, infoDoDono) {
     const meu = usuario();
     if (!meu) return null;
-    if (ehDeOutro(rdo)) return Nuvem.publicarComo(rdo.dono, rdo, infoDoDono);
-    return Nuvem.publicar(rdo);
+    const docId = ehDeOutro(rdo)
+      ? await Nuvem.publicarComo(rdo.dono, rdo, infoDoDono)
+      : await Nuvem.publicar(rdo);
+    // N3 que o banco recusou (só a conta principal fecha, cancela ou apaga): fica a versão do banco
+    const voltaram = Nuvem.n3Recusados?.(docId) || [];
+    if (voltaram.length && window.N3) {
+      Store.update(rdo.id, (x) => {
+        const porId = new Map(voltaram.map((v) => [v.id, v]));
+        x.n3 = x.n3.map((n) => porId.get(n.id) || n);
+      });
+      toast('Um N3 deste RDO só a conta principal pode mudar assim. Ficou a versão do banco.');
+    }
+    return docId;
   }
 
   /**
@@ -373,6 +384,15 @@ window.Conta = (() => {
       }
     }
     rdo.photos = fotos;
+    // N3 vem dos documentos próprios (v60), conferidos pelas regras; o do `json` não vale
+    rdo.n3 = [];
+    if (Nuvem.n3De) {
+      try {
+        rdo.n3 = await Nuvem.n3De(registro.docId);
+      } catch (e) {
+        if (!permanente(e)) throw e;
+      }
+    }
     return { rdo, novas };
   }
 

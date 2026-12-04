@@ -6,6 +6,11 @@
  * não aceita documento acima de 1 MB). A conta principal (Tiago) enxerga os RDOs de todos
  * pelo e-mail e pode corrigir; as regras do Firestore (firestore.rules) são quem garante isso.
  *
+ * N3 (relatos de segurança, v60): cada um em `rdos/{doc}/n3/{id}`, com os campos abertos,
+ * para as regras do banco conferirem quem pode fechar, cancelar ou mudar o relato. Eles não
+ * vão no `json` do RDO: lá as regras não conseguem ler, e um app alterado poderia gravar
+ * um N3 "fechado" que a conta principal nunca fechou.
+ *
  * Sem internet nada se perde: o RDO fica no aparelho e sobe quando a rede volta. O Firestore
  * também guarda uma cópia local (cache) para leitura rápida depois da primeira carga.
  */
@@ -230,6 +235,8 @@ window.Nuvem = (() => {
     (copia.photos || []).forEach((p) => { delete p.data; });
     // campos só deste aparelho/uso do supervisor não sobem
     ['_docId', '_donoNome', '_baixado', '_fora'].forEach((k) => delete copia[k]);
+    // N3 tem documento próprio (ver enviarN3), conferido pelas regras
+    delete copia.n3;
     return copia;
   }
 
@@ -320,6 +327,73 @@ window.Nuvem = (() => {
     return n;
   }
 
+  // ------------------------------------------------------------ N3
+
+  // N3 já gravado no banco, por RDO: docId -> { id do N3: carimbo enviado }
+  const chaveN3 = (uid) => `gps_rdo_n3_nuvem_v1:${uid}`;
+  function n3Enviados(uid) {
+    try { return JSON.parse(localStorage.getItem(chaveN3(uid)) || '{}') || {}; } catch { return {}; }
+  }
+  // N3 que o banco recusou na última publicação de cada RDO, já com a versão do banco
+  const recusados = new Map();
+
+  /** Campos do documento do N3: os do relato mais dono, RDO e dia (para as regras e a análise). */
+  function camposN3(x, dono, rdo) {
+    return {
+      id: x.id, dono, rdoId: String(rdo.id || ''), data: String(rdo.date || ''),
+      criadoEm: x.criadoEm, atualizado: Number(x.atualizado) || 0,
+      autor: { nome: x.autor.nome, email: x.autor.email },
+      descricao: x.descricao, grave: x.grave, equipamento: x.equipamento, local: x.local,
+      status: x.status, analise: x.analise || null, depois: x.depois, apagado: x.apagado === true,
+    };
+  }
+  /** O documento do banco de volta como item do RDO. */
+  function itemDoBanco(dados) {
+    const x = { ...(dados || {}) };
+    ['dono', 'rdoId', 'data'].forEach((k) => delete x[k]);
+    return window.N3 ? window.N3.normalizar(x) : x;
+  }
+
+  /**
+   * Sobe os N3 do RDO que mudaram desde o último envio, um documento cada. O que as regras
+   * recusam (o relato não muda; só a conta principal fecha, cancela, reabre e apaga) não trava
+   * o resto: a versão do banco fica guardada em `recusados` para voltar ao aparelho.
+   */
+  async function enviarN3(docId, rdo, dono, uid) {
+    recusados.delete(docId);
+    const itens = window.N3 ? window.N3.normalizarLista(rdo.n3) : [];
+    if (!itens.length) return;
+    const mapa = n3Enviados(uid);
+    const feitos = { ...(mapa[docId] || {}) };
+    const voltaram = [];
+    for (const x of itens) {
+      if (Number(feitos[x.id]) === x.atualizado) continue;
+      const ref = docRdo(docId).collection('n3').doc(x.id);
+      try {
+        await comPrazo(ref.set(camposN3(x, dono, rdo)), 30000);
+      } catch (e) {
+        const erro = falha(e);
+        if (erro.codigo !== 'permission-denied') throw erro;
+        const d = await comPrazo(ref.get({ source: 'server' }), 20000).catch(() => null);
+        if (d?.exists) voltaram.push(itemDoBanco(d.data()));
+      }
+      feitos[x.id] = x.atualizado;
+    }
+    mapa[docId] = feitos;
+    try { localStorage.setItem(chaveN3(uid), JSON.stringify(mapa)); } catch { /* reenvia na próxima */ }
+    if (voltaram.length) recusados.set(docId, voltaram.filter(Boolean));
+  }
+
+  /** N3 do banco que ficaram valendo no lugar dos daqui (recusados na última publicação). */
+  const n3Recusados = (docId) => recusados.get(docId) || [];
+
+  /** N3 de um RDO do banco (documentos próprios). */
+  async function n3De(docId) {
+    await iniciar();
+    const snap = await comPrazo(docRdo(docId).collection('n3').get(), 30000).catch((e) => { throw falha(e); });
+    return snap.docs.map((d) => itemDoBanco(d.data())).filter(Boolean);
+  }
+
   /** Publica um RDO da conta logada (cria ou regrava o mesmo documento). */
   async function publicar(rdo) {
     await iniciar();
@@ -329,6 +403,7 @@ window.Nuvem = (() => {
     const docId = idDoc(u.uid, rdo.id);
     await comPrazo(docRdo(docId).set(registro(rdo, u.uid, info))).catch((e) => { throw falha(e); });
     await enviarFotos(docId, rdo, u.uid).catch((e) => { throw falha(e); });
+    await enviarN3(docId, rdo, u.uid, u.uid);
     return docId;
   }
 
@@ -346,6 +421,7 @@ window.Nuvem = (() => {
     await comPrazo(docRdo(docId).set(registro(rdo, dono, { email: info.email, nome: info.nome })))
       .catch((e) => { throw falha(e); });
     await enviarFotos(docId, rdo, u.uid).catch((e) => { throw falha(e); });
+    await enviarN3(docId, rdo, dono, u.uid);
     return docId;
   }
 
@@ -401,6 +477,18 @@ window.Nuvem = (() => {
     if (ate) consulta = consulta.where('date', '<=', ate);
     const snap = await comPrazo(consulta.get(), 45000).catch((e) => { throw falha(e); });
     const lista = listaDe(snap).sort((a, b) => String(a.json.number).localeCompare(String(b.json.number)));
+    // N3 de todos (conta principal): uma consulta só nos documentos `n3`, juntos por RDO. O que
+    // estiver no `json` (versão anterior) não vale: só o documento conferido pelas regras.
+    lista.forEach((x) => { x.json.n3 = []; });
+    try {
+      const grupo = await comPrazo(db.collectionGroup('n3').get(), 45000);
+      const porDoc = new Map(lista.map((x) => [x.docId, x]));
+      grupo.docs.forEach((d) => {
+        const dono = porDoc.get(d.ref.parent.parent?.id);
+        const item = itemDoBanco(d.data());
+        if (dono && item) dono.json.n3.push(item);
+      });
+    } catch { lista.n3Falhou = true; }
     // sem sinal a lista vem da cópia guardada no aparelho: a tela avisa que pode estar velha
     lista.doServidor = snap.metadata?.fromCache !== true;
     return lista;
@@ -557,7 +645,7 @@ window.Nuvem = (() => {
   return {
     configurado, emulador: EMULADOR, iniciar, aoMudar, atual,
     perfil, cadastrar, entrar, sair, esqueci, trocarSenha, salvarPerfil, mestre,
-    publicar, publicarComo, meusRdos, umRdo, todos, usuarios, sessaoPronta, fotosDe, apagar, idDoc,
+    publicar, publicarComo, n3De, n3Recusados, meusRdos, umRdo, todos, usuarios, sessaoPronta, fotosDe, apagar, idDoc,
     marcarFotosNoBanco, esquecerFotos,
     listaEquipamentos, salvarListaEquipamentos,
     MESTRE,

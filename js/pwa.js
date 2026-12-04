@@ -186,6 +186,9 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    v60: [
+      'N3 · Segurança: cada N3 agora fica guardado à parte no banco, com regras que conferem quem pode fechar, cancelar e reabrir (só a conta principal). O relato não muda depois de salvo, nem no banco.',
+    ],
     v59: [
       'N3 · Segurança: novo botão no início para registrar condição insegura, quase-acidente ou risco, com foto, análise de apoio automática e o tratamento (Depois) com histórico.',
       'Análise dos RDOs: novo painel N3 com levantamentos por dia, situação, nível, categoria e quem mais registrou. Na planilha, abas N3 e N3 por pessoa.',
