@@ -186,6 +186,10 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    v61: [
+      'Fotos do RDO: a foto tirada pela câmera entra no RDO na hora. A descrição e a atividade são pedidas depois e são opcionais (antes, fechar a folha da descrição perdia a foto).',
+      'Análise dos RDOs: Top 5 desvios (o Outro conta pelo que foi escrito) e, no painel N3, Top 5 riscos. Também no PDF do resumo e nas abas Top 5 desvios e Top 5 N3 da planilha.',
+    ],
     v60: [
       'N3 · Segurança: cada N3 agora fica guardado à parte no banco, com regras que conferem quem pode fechar, cancelar e reabrir (só a conta principal). O relato não muda depois de salvo, nem no banco.',
     ],

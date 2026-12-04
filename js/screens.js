@@ -1190,12 +1190,16 @@ window.Screens = (() => {
         const doisDigitos = (n) => String(n).padStart(2, '0');
         const isoLocal = (d) => `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}`;
 
+        /*
+         * Foto gravada na hora (pedido de 03/12/2026: a foto tirada pela câmera sumia do RDO).
+         * Antes a foto só entrava depois da folha "Descrição da foto": tocar fora da folha ou
+         * apertar voltar fechava a folha e a foto ia embora sem aviso. Agora ela entra no RDO
+         * assim que volta da câmera (com o GPS, se chegar em até 8 s) e a descrição e a
+         * atividade são pedidas depois; cancelar a folha só deixa a foto sem descrição.
+         */
         async function anexar(arquivos, daCamera) {
           if (!arquivos.length) return;
-          // GPS só para foto tirada agora; a da galeria pode ter sido feita em outro lugar.
-          // Pedido junto com a folha da descrição (pedido de 24/11/2026): antes ele só começava
-          // depois da folha, e a foto da câmera ficava até 6 s fora do RDO, sem aviso; o PDF
-          // gerado nessa janela saía sem ela.
+          // GPS só para foto tirada agora; a da galeria pode ter sido feita em outro lugar
           const gps = daCamera && navigator.geolocation
             ? new Promise((resolve) => {
               navigator.geolocation.getCurrentPosition(
@@ -1205,45 +1209,60 @@ window.Screens = (() => {
               );
             })
             : Promise.resolve(null);
-          const desc = await sheet({
-            title: arquivos.length > 1 ? `Descrição das ${arquivos.length} fotos` : 'Descrição da foto',
-            fields: [
-              // pedido de 17/11/2026: a foto fica ligada à atividade (tarefa do RDO), para a
-              // galeria da conta principal juntar as fotos por atividade
-              ...(rdo.tasks.length ? [{ key: 'atividade', label: 'Atividade', type: 'select',
-                options: [{ value: '', label: 'Geral (sem atividade)' }, ...rdo.tasks.map((t, i) => ({ value: String(i),
-                  label: [t.os && `OS ${t.os}`, t.tag, t.description].filter(Boolean).join(' · ').slice(0, 70) || `Tarefa ${i + 1}` }))],
-                value: rdo.tasks.length === 1 ? '0' : '' }] : []),
-              { key: 'desc', label: 'Descrição (opcional)', placeholder: 'O que a foto mostra' },
-            ],
-            submit: 'Anexar',
-          });
-          if (desc === null) return;
           // daqui até a foto entrar no RDO, os botões do PDF esperam (rdoAtual)
           anexosPendentes += 1;
+          let novas = [];
           try {
-            await guardarFotos(arquivos, daCamera, desc, gps);
+            novas = await guardarFotos(arquivos, daCamera, gps);
           } finally {
             fimDoAnexo();
           }
           app.render();
+          if (!novas.length) return;
+          const atual = Store.find(rdo.id) || rdo;
+          const desc = await sheet({
+            title: novas.length > 1 ? `Descrição das ${novas.length} fotos (já anexadas)` : 'Descrição da foto (já anexada)',
+            text: 'A foto já está no RDO. Descrição e atividade são opcionais.',
+            fields: [
+              // pedido de 17/11/2026: a foto fica ligada à atividade (tarefa do RDO), para a
+              // galeria da conta principal juntar as fotos por atividade
+              ...(atual.tasks.length ? [{ key: 'atividade', label: 'Atividade', type: 'select',
+                options: [{ value: '', label: 'Geral (sem atividade)' }, ...atual.tasks.map((t, i) => ({ value: String(i),
+                  label: [t.os && `OS ${t.os}`, t.tag, t.description].filter(Boolean).join(' · ').slice(0, 70) || `Tarefa ${i + 1}` }))],
+                value: atual.tasks.length === 1 ? '0' : '' }] : []),
+              { key: 'desc', label: 'Descrição (opcional)', placeholder: 'O que a foto mostra' },
+            ],
+            submit: 'Salvar',
+          });
+          if (!desc) return;
+          const tarefa = desc.atividade !== undefined && desc.atividade !== '' ? atual.tasks[Number(desc.atividade)] : null;
+          const atividade = tarefa ? { os: tarefa.os || '', tag: tarefa.tag || '', descricao: tarefa.description || '' } : null;
+          if (!desc.desc && !atividade) return;
+          const ids = new Set(novas);
+          Store.update(rdo.id, (d) => {
+            d.photos.forEach((p) => {
+              if (!p || !ids.has(p.id)) return;
+              p.desc = String(desc.desc || '').slice(0, 200);
+              if (atividade) p.atividade = atividade;
+            });
+          });
+          app.render();
         }
 
-        async function guardarFotos(arquivos, daCamera, desc, gps) {
+        /** Grava as fotos no RDO na hora; devolve os ids das que entraram. */
+        async function guardarFotos(arquivos, daCamera, gps) {
           toast(arquivos.length > 1 ? `Anexando ${arquivos.length} fotos...` : 'Anexando a foto...');
-          const tarefa = desc.atividade !== undefined && desc.atividade !== '' ? rdo.tasks[Number(desc.atividade)] : null;
-          const atividade = tarefa ? { os: tarefa.os || '', tag: tarefa.tag || '', descricao: tarefa.description || '' } : null;
           // o pedido de permissão do GPS não tem prazo no navegador: a foto não fica presa nele
           const coords = await Promise.race([gps, new Promise((resolve) => { setTimeout(() => resolve(null), 8000); })]);
 
-          let anexadas = 0;
+          const entraram = [];
           let falhas = 0;
           for (const arquivo of arquivos) {
             const quando = daCamera || !arquivo.lastModified ? new Date() : new Date(arquivo.lastModified);
             const carimbo = [
               `${fmtDate(isoLocal(quando))} ${doisDigitos(quando.getHours())}:${doisDigitos(quando.getMinutes())} · RDO ${rdo.number}`,
               coords ? `GPS ${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}` : (daCamera ? 'GPS indisponível' : 'Foto da galeria (sem GPS)'),
-              [rdo.location, atividade?.os && `OS ${atividade.os}`, atividade?.descricao, desc.desc].filter(Boolean).join(' · '),
+              rdo.location || '',
             ];
             let guardada = null;
             try {
@@ -1252,11 +1271,12 @@ window.Screens = (() => {
               falhas += 1;
               continue;
             }
+            const id = Store.uid();
             const salvo = Store.update(rdo.id, (d) => {
               d.photos.push({
                 ...guardada,
-                desc: desc.desc || '',
-                ...(atividade ? { atividade } : {}),
+                id,
+                desc: '',
                 timestamp: quando.toISOString(),
                 date: isoLocal(quando),
                 time: `${doisDigitos(quando.getHours())}:${doisDigitos(quando.getMinutes())}`,
@@ -1265,12 +1285,13 @@ window.Screens = (() => {
                 origem: daCamera ? 'camera' : 'galeria',
               });
             });
-            if (salvo) anexadas += 1;
+            if (salvo) entraram.push(id);
             else { falhas += 1; Fotos.remover([guardada]); }
           }
-          if (falhas && !anexadas) toast('Não foi possível anexar a foto. Apague relatórios antigos e tente de novo.');
-          else if (falhas) toast(`${anexadas} foto(s) anexada(s); ${falhas} não entraram.`);
-          else toast(anexadas > 1 ? `${anexadas} fotos anexadas.` : 'Foto anexada.');
+          if (falhas && !entraram.length) toast('Não foi possível anexar a foto. Apague relatórios antigos e tente de novo.');
+          else if (falhas) toast(`${entraram.length} foto(s) anexada(s); ${falhas} não entraram.`);
+          else toast(entraram.length > 1 ? `${entraram.length} fotos anexadas.` : 'Foto anexada.');
+          return entraram;
         }
 
         camera.addEventListener('change', () => {

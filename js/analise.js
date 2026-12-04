@@ -207,6 +207,8 @@ window.Analise = (() => {
       equipOperando: equipAtual.filter((e) => e.status === 'Operando'),
       porTipo: contar(unicas, 'tipo'),
       ocorrenciasPorTipo: contar(ocorrencias, 'tipo'),
+      // top 5 de desvios (pedido de 03/12/2026): "Outro" conta pelo que foi escrito
+      topDesvios: contarTexto(ocorrencias, (o) => (o.tipo === 'Outro' && o.tipoOutro ? `Outro: ${o.tipoOutro}` : o.tipo)).slice(0, 5),
       minutosPorMotivo: [...minutosPorMotivo.entries()].sort((a, b) => b[1] - a[1]),
       minParados: paradas.reduce((s, p) => s + p.minutos, 0),
       finalizados: rdos.filter((r) => r.status === 'Finalizado').length,
@@ -271,6 +273,8 @@ window.Analise = (() => {
       porStatus: contar((i) => i.situacao),
       porNivel,
       porCategoria: contar((i) => (i.categorias.length ? i.categorias : ['Sem análise'])),
+      // top 5 riscos do N3 (pedido de 03/12/2026): categorias confirmadas na análise de apoio
+      topRiscos: contar((i) => i.categorias).slice(0, 5),
       porLocal: contar((i) => i.local || 'Sem local').slice(0, 8),
     };
   }
@@ -319,6 +323,17 @@ window.Analise = (() => {
             <td><strong>${fmtNum(v)}</strong></td><td>${(v / total * 100).toFixed(1).replace('.', ',')}%</td></tr>`).join('')}
         </tbody></table>
       </div></div>`;
+  }
+
+  /** Os 5 principais com posição, quantidade e % do total (pedido de 03/12/2026). */
+  function topCinco(titulo, pares, total, unidade) {
+    if (!pares.length || !total) return vazio(titulo);
+    return `<div class="bi-painel"><div class="bi-titulo">${esc(titulo)}</div>
+      <table class="bi-legenda bi-top"><thead><tr><th>#</th><th></th><th>QTD.</th><th>%</th></tr></thead><tbody>
+        ${pares.slice(0, 5).map(([k, v], i) => `<tr><td><strong>${i + 1}º</strong></td><td>${esc(k || '(não informado)')}</td>
+          <td><strong>${fmtNum(v)}</strong></td><td>${(v / total * 100).toFixed(1).replace('.', ',')}%</td></tr>`).join('')}
+      </tbody></table>
+      <div class="bi-sub">de ${fmtNum(total)} ${esc(unidade)} no período</div></div>`;
   }
 
   /** Barras deitadas: rótulo à esquerda, valor na ponta; as 4 maiores em cor cheia. */
@@ -377,7 +392,7 @@ window.Analise = (() => {
     if (a.maoDoDia.length) {
       t.push({ texto: `Mão de obra ${fmtDate(a.diaMaoDeObra).slice(0, 5)}: ${a.maoDoDia.length} pres. · + em ${a.maoPorLocal[0][0]} (${a.maoPorLocal[0][1]})` });
     }
-    if (a.ocorrencias.length) t.push({ texto: `Desvios: ${a.ocorrencias.length}${a.ocorrenciasPorTipo[0] ? ` · + comum: ${a.ocorrenciasPorTipo[0][0]}` : ''}` });
+    if (a.ocorrencias.length) t.push({ texto: `Desvios: ${a.ocorrencias.length}${a.topDesvios[0] ? ` · + comum: ${a.topDesvios[0][0]}` : ''}` });
     if (a.pessoas[0]) t.push({ texto: `Mais RDOs: ${a.pessoas[0].pessoa} (${a.pessoas[0].rdos})` });
     return t;
   }
@@ -418,6 +433,7 @@ window.Analise = (() => {
     tab('Números', ['RDOs', 'Pessoas', 'Exec.', 'Andam.', 'Não inic.', 'Exec. méd.', 'Eq. par.', 'Manut.', 'H. par.', 'Desv.'],
       [[a.rdos.length, a.pessoas.length, a.executadas.length, a.emAndamento.length, a.naoIniciadas.length, `${a.mediaExecucao}%`,
         a.equipParados.length, a.equipManutencao.length, h(a.minParados), a.ocorrencias.length]]);
+    tab('Top 5 desvios', ['#', 'Desvio', 'Vezes', '%'], a.topDesvios.map(([k, v], i) => [`${i + 1}º`, k, v, `${Math.round(v / Math.max(1, a.ocorrencias.length) * 100)}%`]), 5);
     tab('Ativ. mais rotineiras', ['Atividade', 'Vezes'], a.atividades.map(([k, v]) => [k, v]), 8);
     tab('Preventiva x corretiva', ['Tipo', 'Lançam.', '%'], a.prevCorr.map(([k, v]) => [k, v, `${Math.round(v / Math.max(1, a.tarefas.length) * 100)}%`]));
     tab('Equip./TAG mais atendidos', ['Equip./TAG', 'Vezes'], a.alvos.map(([k, v]) => [k, v]), 8);
@@ -500,6 +516,7 @@ window.Analise = (() => {
         </div>
 
         <div class="section-label">Destaques</div>
+        ${topCinco('Top 5 desvios', a.topDesvios, a.ocorrencias.length, 'desvios')}
         ${barrasH('Ativ. mais rotineiras', a.atividades.slice(0, 8))}
         ${rosca('Preventiva x corretiva', a.prevCorr, 'lançam.', ['#1f9d74', '#d64541', '#2f7bd6', '#9a9a9a', '#c9c9c9'])}
         ${barrasH('Equip./TAG mais atendidos', a.alvos.slice(0, 8))}
@@ -649,6 +666,10 @@ ${aba('Bloqueio por dia', ['Data', 'Horas de espera', 'Minutos de espera'],
     a.bloqueioPorDia.map(([d, m]) => [fmtDate(d), h(m), m]))}
 ${aba('N3', ['Data', 'Nº RDO', 'Quem registrou', 'Local', 'Equipamento', 'Relato', 'Lesão ou risco grave', 'Nível', 'Origem do nível', 'Categorias', 'Situação', 'Ação', 'Responsável', 'Prazo', 'Vencido'],
     a.n3.itens.map((n) => [fmtDate(n.data), n.rdo, n.pessoa, n.local, n.equipamento, n.descricao, n.grave ? 'Sim' : 'Não', n.nivel, n.origem, n.categorias.join('; '), n.situacao, n.acao, n.responsavel, fmtDate(n.prazo), n.vencido ? 'Sim' : 'Não']))}
+${aba('Top 5 desvios', ['Posição', 'Desvio', 'Vezes', '% dos desvios'],
+    a.topDesvios.map(([k, v], i) => [i + 1, k, v, Math.round(v / Math.max(1, a.ocorrencias.length) * 1000) / 10]))}
+${aba('Top 5 N3', ['Posição', 'Risco (categoria)', 'N3', '% dos N3'],
+    a.n3.topRiscos.map(([k, v], i) => [i + 1, k, v, Math.round(v / Math.max(1, a.n3.total) * 1000) / 10]))}
 ${aba('N3 por pessoa', ['Pessoa', 'N3 registrados', 'Graves', 'Abertos', 'Fechados/cancelados', 'Último N3'],
     a.n3.pessoas.map((p) => [p.pessoa, p.total, p.graves, p.abertos, p.fechados, fmtDate(p.ultimo)]))}
 </Workbook>`;
@@ -686,6 +707,10 @@ ${aba('N3 por pessoa', ['Pessoa', 'N3 registrados', 'Graves', 'Abertos', 'Fechad
       <div class="btn-row">
         <button class="btn ghost" data-act="exportar">${icon('download', 16)}Excel (abas N3 e N3 por pessoa)</button>
       </div>
+
+      <div class="section-label">Top 5</div>
+      ${topCinco('Top 5 riscos do N3', n.topRiscos, n.total, 'N3')}
+      ${n.topRiscos.length ? '' : '<p class="dica">O top 5 sai das categorias confirmadas na análise de apoio de cada N3.</p>'}
 
       <div class="section-label">Quem mais registrou</div>
       ${barrasH('N3 por funcionário', n.pessoas.map((p) => [p.pessoa, p.total]))}

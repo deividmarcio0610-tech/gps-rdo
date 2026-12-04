@@ -1117,3 +1117,7 @@ body.campo .ver-senha { font-size: 15px; }
 .gal-salvar { background: rgba(0,0,0,.55) !important; }
 .bi-resumo ul { margin: 6px 0 0; padding-left: 18px; }
 .bi-resumo li { margin: 2px 0; }
+
+/* Top 5 da Análise (pedido de 03/12/2026): tabela larga, nome à esquerda */
+.bi-top { width: 100%; }
+.bi-top td:nth-child(2), .bi-top th:nth-child(2) { text-align: left; width: 100%; }
