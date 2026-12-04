@@ -217,6 +217,22 @@ window.N3 = (() => {
     return [...mapa.values()].sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)) || a.id.localeCompare(b.id));
   }
 
+  /**
+   * Mescla para a sincronização: a lista junta e se o aparelho tem algo que o banco não tem
+   * (N3 novo, mais novo ou lápide daqui). Compara por id, carimbo e lápide, nunca pelo texto
+   * do JSON: o banco devolve os documentos em outra ordem e com as chaves em outra ordem, e a
+   * comparação por texto pedia reenvio toda vez (um aparelho reenviava para o outro sem fim).
+   */
+  function juntar(local, remoto) {
+    const n3 = mesclar(local, remoto);
+    const doBanco = new Map(normalizarLista(remoto).map((x) => [x.id, x]));
+    const mudou = n3.some((x) => {
+      const b = doBanco.get(x.id);
+      return !b || b.atualizado !== x.atualizado || b.apagado !== x.apagado;
+    });
+    return { n3, mudou };
+  }
+
   const ativos = (rdo) => normalizarLista(rdo?.n3).filter((x) => !x.apagado);
   const vencido = (item, hojeIso) => Boolean(item?.depois?.prazo) && !ENCERRADOS.has(item.status) && item.depois.prazo < hojeIso;
   const encerrado = (item) => ENCERRADOS.has(item?.status);
@@ -235,7 +251,7 @@ window.N3 = (() => {
 
   return {
     LIMITES, STATUS, ROTULO_STATUS, AVISO_FOTO, AVISO_GRAVE, PRIMEIRA_ACAO_GRAVE,
-    normalizar, normalizarLista, novo, validarDepois, tratar, comAnalise, apagar, mesclar,
+    normalizar, normalizarLista, novo, validarDepois, tratar, comAnalise, apagar, mesclar, juntar,
     ativos, vencido, encerrado, nivel, fotoDe,
   };
 })();

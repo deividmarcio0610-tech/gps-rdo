@@ -424,12 +424,12 @@ window.Conta = (() => {
    */
   function mesclarN3(local, remoto) {
     if (!window.N3) return { n3: Array.isArray(remoto?.n3) ? remoto.n3 : [], fotos: [], mudou: false };
-    const n3 = N3.mesclar(local?.n3, remoto?.n3);
-    const doBanco = N3.normalizarLista(remoto?.n3);
+    const junto = N3.juntar(local?.n3, remoto?.n3);
+    const n3 = junto.n3;
     const vivos = new Set(n3.filter((x) => !x.apagado).map((x) => x.id));
     const fases = new Set((remoto?.photos || []).filter((p) => p?.n3?.id).map((p) => `${p.n3.id}|${p.n3.fase}`));
     const fotos = (local?.photos || []).filter((p) => p?.n3?.id && vivos.has(p.n3.id) && !fases.has(`${p.n3.id}|${p.n3.fase}`));
-    const mudou = fotos.length > 0 || JSON.stringify(n3) !== JSON.stringify(doBanco);
+    const mudou = fotos.length > 0 || junto.mudou;
     return { n3, fotos, mudou };
   }
 

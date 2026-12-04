@@ -342,5 +342,13 @@ window.N3Telas = (() => {
 
   function aoEntrar() { abertoId = null; escolhidas = null; }
 
-  return { tela, aoEntrar };
+  /** Voltar do aparelho com um N3 aberto: volta para a lista do N3. Devolve true se voltou. */
+  function voltar() {
+    if (!abertoId) return false;
+    abertoId = null;
+    escolhidas = null;
+    return true;
+  }
+
+  return { tela, aoEntrar, voltar };
 })();

@@ -469,7 +469,7 @@ window.Nuvem = (() => {
   }
 
   /** Todos os RDOs (conta principal), opcionalmente por data de/até (AAAA-MM-DD). */
-  async function todos(de, ate) {
+  async function todos(de, ate, { n3 = false } = {}) {
     await iniciar();
     let consulta = db.collection('rdos');
     // duas comparações no mesmo campo não pedem índice composto
@@ -479,8 +479,10 @@ window.Nuvem = (() => {
     const lista = listaDe(snap).sort((a, b) => String(a.json.number).localeCompare(String(b.json.number)));
     // N3 de todos (conta principal): uma consulta só nos documentos `n3`, juntos por RDO. O que
     // estiver no `json` (versão anterior) não vale: só o documento conferido pelas regras.
+    // Só quem pede (`n3: true`, a Análise) paga essa leitura: Galeria, Controle e RDOs da
+    // Equipe não mostram N3 (revisão de 04/12/2026).
     lista.forEach((x) => { x.json.n3 = []; });
-    try {
+    if (n3) try {
       const grupo = await comPrazo(db.collectionGroup('n3').get(), 45000);
       const porDoc = new Map(lista.map((x) => [x.docId, x]));
       grupo.docs.forEach((d) => {

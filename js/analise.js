@@ -31,8 +31,8 @@ window.Analise = (() => {
     carregando = true;
     erro = '';
     try {
-      const lista = await Nuvem.todos(de, ate);
-      cache = { chave: chave(), lista, doServidor: lista.doServidor !== false };
+      const lista = await Nuvem.todos(de, ate, { n3: true });
+      cache = { chave: chave(), lista, doServidor: lista.doServidor !== false, n3Falhou: lista.n3Falhou === true };
     } catch (e) {
       erro = e.message || 'Não foi possível ler o banco.';
       cache = { chave: chave(), lista: [], doServidor: false };
@@ -678,6 +678,8 @@ ${aba('N3 por pessoa', ['Pessoa', 'N3 registrados', 'Graves', 'Abertos', 'Fechad
 
   /** Painel BI do N3: o mesmo jeito do painel dos RDOs. */
   function corpoN3(n) {
+    // os N3 vêm de uma leitura à parte; se ela falhou, zero aqui não quer dizer "nenhum N3"
+    if (cache.n3Falhou) return '<div class="aviso erro">Não foi possível ler os N3 do banco agora. Toque em Atualizar para tentar de novo.</div>';
     if (!n.total) {
       return `${cache.doServidor ? '' : '<div class="aviso">Sem internet: números da última cópia guardada no aparelho.</div>'}
         <div class="empty">Nenhum N3 registrado neste período.</div>`;

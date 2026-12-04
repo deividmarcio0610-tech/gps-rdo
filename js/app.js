@@ -161,6 +161,8 @@
    */
   window.__voltarNativo = () => {
     if (UI.fecharFolhas()) return true;
+    // N3 aberto no detalhe: o voltar leva à lista do N3, não ao início
+    if (telaAtual() === 'n3' && window.N3Telas?.voltar?.()) { render(); return true; }
     if (!estado.pilha.length) return false;
     app.voltar();
     return true;

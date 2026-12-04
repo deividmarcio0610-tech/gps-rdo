@@ -186,6 +186,9 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    v62: [
+      'N3: a sincronização só reenvia o RDO quando o aparelho tem um N3 que o banco não tem. O botão voltar, com um N3 aberto, volta para a lista do N3.',
+    ],
     v61: [
       'Fotos do RDO: a foto tirada pela câmera entra no RDO na hora. A descrição e a atividade são pedidas depois e são opcionais (antes, fechar a folha da descrição perdia a foto).',
       'Análise dos RDOs: Top 5 desvios (o Outro conta pelo que foi escrito) e, no painel N3, Top 5 riscos. Também no PDF do resumo e nas abas Top 5 desvios e Top 5 N3 da planilha.',
