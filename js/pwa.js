@@ -10,7 +10,7 @@ window.Pwa = (() => {
   const ouvintes = [];
 
   // versão do código deste build; subir junto com o versionName do Gradle e com VERSAO do sw.js
-  const VERSAO_APP = '1.18';
+  const VERSAO_APP = '1.19';
   const APK_URL = 'https://github.com/deividmarcio0610-tech/gps-rdo/releases/latest/download/GPS-RDO.apk';
   const NATIVO = () => Boolean(window.Capacitor?.isNativePlatform?.());
 
@@ -186,6 +186,15 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // A v63 leva a v58 à v62 ao APK 1.19 (pedido do dono de 11/12/2026). Quem usa o APK 1.18
+    // pula da v57 direto para a v63 e vê só esta lista, então ela repete o principal.
+    v63: [
+      'APK 1.19: traz tudo da v58 à v62 (N3 · Segurança, Top 5 desvios e riscos, foto da câmera na hora, Outro nos Desvios, espera por bloqueio na Análise).',
+      'N3 · Segurança: novo botão no início para registrar condição insegura, quase-acidente ou risco, com foto, análise de apoio automática e o tratamento (Depois) com histórico.',
+      'Fotos do RDO: a foto tirada pela câmera entra no RDO na hora. A descrição e a atividade são pedidas depois e são opcionais.',
+      'Desvios: o último tipo da lista é Outro (escrever qual). Análise dos RDOs: Top 5 desvios, Top 5 riscos do N3 e tempo de espera por bloqueio.',
+      'Gerar Relatório: o botão verde copia o relatório escrito para colar no WhatsApp; o laranja envia o PDF.',
+    ],
     v62: [
       'N3: a sincronização só reenvia o RDO quando o aparelho tem um N3 que o banco não tem. O botão voltar, com um N3 aberto, volta para a lista do N3.',
     ],
