@@ -6,14 +6,13 @@ window.Screens = (() => {
 
   let app = null; // preenchido em boot()
 
-  const SEM_ESPACO = 'Não foi possível salvar: o aparelho está sem espaço. Apague relatórios antigos.';
-
   /**
-   * Grava uma alteração no RDO e avisa: `certo` quando gravou, o aviso de falta de espaço
-   * quando não. Antes várias telas diziam "adicionado" mesmo sem ter gravado nada.
+   * Grava uma alteração no RDO e avisa: `certo` quando gravou, o motivo da falha quando não
+   * (v64: espaço, RDO sumido ou erro; antes tudo virava "sem espaço"). Antes várias telas
+   * diziam "adicionado" mesmo sem ter gravado nada.
    */
   function gravar(rdo, alterar, certo = '') {
-    if (!Store.update(rdo.id, alterar)) { toast(SEM_ESPACO); return false; }
+    if (!Store.update(rdo.id, alterar)) { toast(Store.mensagemFalha()); return false; }
     if (certo) toast(certo);
     return true;
   }
@@ -520,7 +519,7 @@ window.Screens = (() => {
             return;
           }
           if (!Store.update(rdo.id, (d) => { d.etapas = novas; d.bloqueio = bq.inicio ? bq : null; })) {
-            toast(SEM_ESPACO);
+            toast(Store.mensagemFalha());
             return;
           }
           toast(conta ? `Etapas salvas. Com o bloqueio, a execução vai até ${conta.fimAjustado}.` : 'Etapas salvas.');
@@ -1288,7 +1287,7 @@ window.Screens = (() => {
             if (salvo) entraram.push(id);
             else { falhas += 1; Fotos.remover([guardada]); }
           }
-          if (falhas && !entraram.length) toast('Não foi possível anexar a foto. Apague relatórios antigos e tente de novo.');
+          if (falhas && !entraram.length) toast(Store.ultimaFalha ? Store.mensagemFalha() : 'Não foi possível guardar a foto no aparelho. Tente de novo; se repetir, faça a Cópia de Segurança e avise o supervisor.');
           else if (falhas) toast(`${entraram.length} foto(s) anexada(s); ${falhas} não entraram.`);
           else toast(entraram.length > 1 ? `${entraram.length} fotos anexadas.` : 'Foto anexada.');
           return entraram;
@@ -1325,7 +1324,7 @@ window.Screens = (() => {
   function ligarNovoRdo(root) {
     root.querySelector('[data-act="novo"]')?.addEventListener('click', () => {
       const novo = Store.createRdo();
-      if (!novo) { toast(SEM_ESPACO); return; }
+      if (!novo) { toast(Store.mensagemFalha()); return; }
       app.abrir(novo.id);
       toast(`Novo RDO ${novo.number} criado.`);
     });
@@ -1960,8 +1959,9 @@ window.Screens = (() => {
           for (const r of novos) {
             for (const p of r.photos || []) {
               if (!p.data) continue;
-              const guardada = await Fotos.salvar(p.data);
-              if (guardada.foto) { p.foto = guardada.foto; delete p.data; }
+              // foto que não entrou no IndexedDB fica dentro do RDO restaurado, como veio na cópia
+              const guardada = await Fotos.salvar(p.data).catch(() => null);
+              if (guardada?.foto) { p.foto = guardada.foto; delete p.data; }
             }
           }
           const entrou = Store.importar(novos, dados.ultimos);

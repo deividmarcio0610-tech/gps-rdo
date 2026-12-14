@@ -4,6 +4,8 @@
  * reduzida (lado maior 1600 px, JPEG) e guardada no IndexedDB, que aguenta centenas.
  * O RDO guarda só a referência (`foto: id`) e os dados do carimbo.
  * Sem IndexedDB (arquivo aberto direto, navegador antigo) a foto volta para dentro do RDO.
+ * Com IndexedDB que falha, a gravação avisa a falha (v64): pôr a foto dentro do RDO enchia
+ * os 5 MB do localStorage e o RDO inteiro parava de salvar ("sem espaço").
  */
 window.Fotos = (() => {
   'use strict';
@@ -228,15 +230,15 @@ window.Fotos = (() => {
     return menor;
   }
 
-  /** Guarda a imagem e devolve o que vai no RDO: { foto: id } ou, sem IndexedDB, { data }. */
+  /**
+   * Guarda a imagem e devolve o que vai no RDO: { foto: id } ou, só sem IndexedDB, { data }.
+   * IndexedDB que existe e falha (cheio, modo privado) lança o erro: quem chamou avisa.
+   */
   async function salvar(dataUrl) {
+    if (!window.indexedDB) return { data: dataUrl };
     const id = `f_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    try {
-      await operar('readwrite', (loja) => loja.put({ id, data: dataUrl }));
-      return { foto: id };
-    } catch {
-      return { data: dataUrl };
-    }
+    await operar('readwrite', (loja) => loja.put({ id, data: dataUrl }));
+    return { foto: id };
   }
 
   /** Imagem (data URL) de uma foto do RDO, esteja ela no IndexedDB ou dentro do RDO. */
@@ -260,14 +262,19 @@ window.Fotos = (() => {
     } catch { /* sem IndexedDB não há o que apagar */ }
   }
 
-  /** Fotos de versões antigas, gravadas dentro do RDO, passam para o IndexedDB. */
+  /**
+   * Fotos gravadas dentro do RDO (versões antigas ou IndexedDB que falhou) passam para o
+   * IndexedDB. Uma foto que falha fica como está e as outras seguem (v64).
+   */
   async function migrar(store) {
+    if (!window.indexedDB) return false;   // sem IndexedDB: tudo fica como está
     let mudou = false;
     for (const rdo of store.rdos) {
       for (const p of rdo.photos || []) {
         if (!p.data || p.foto) continue;
-        const r = await salvar(p.data);
-        if (!r.foto) return mudou;   // sem IndexedDB: tudo fica como está
+        let r;
+        try { r = await salvar(p.data); } catch { continue; }
+        if (!r?.foto) continue;
         p.foto = r.foto;
         delete p.data;
         mudou = true;

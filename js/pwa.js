@@ -186,6 +186,13 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // v64 (14/12/2026): "RDO não salva" com o aviso "Sem espaço" e Controle todo vermelho.
+    v64: [
+      'RDO que não salvava: a foto não fica mais guardada dentro do RDO quando o aparelho falha ao guardá-la. Ela era a causa do aviso "sem espaço" e travava o RDO inteiro.',
+      'Ao abrir, o app tenta tirar de dentro dos RDOs as fotos que ficaram lá, liberando espaço; uma foto que falha não impede as outras.',
+      'O aviso agora diz o motivo certo: falta de espaço (com o pedido de fazer a Cópia de Segurança), RDO que não está mais no aparelho ou erro ao salvar.',
+      'Controle de RDO: quem enviou o próprio RDO preenchido fica verde, mesmo sem o nome na Mão de Obra (o cartão avisa). Quem está com Falta no próprio RDO continua vermelho.',
+    ],
     // A v63 leva a v58 à v62 ao APK 1.19 (pedido do dono de 11/12/2026). Quem usa o APK 1.18
     // pula da v57 direto para a v63 e vê só esta lista, então ela repete o principal.
     v63: [

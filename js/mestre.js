@@ -598,7 +598,14 @@ window.Mestre = (() => {
         if (p.id !== r.dono) p.viaOutros.push(r);
       });
     }));
-    const entregou = (p) => p.noRdo.length;
+    // v64 (pedido de 14/12/2026): quem enviou o próprio RDO preenchido também fica verde, mesmo
+    // sem o próprio nome na Mão de Obra (antes ficava vermelho e parecia que ninguém tinha feito).
+    // Se o próprio nome está com Falta no próprio RDO, continua vermelho.
+    pessoas.forEach((p) => {
+      p.semNomeNaMao = !p.noRdo.length && p.preenchidos.some((r) => !(r.json.workforce || [])
+        .some((w) => w && w.status === 'Falta' && mesmoNome(w.name, p.nome)));
+    });
+    const entregou = (p) => p.noRdo.length || p.semNomeNaMao;
     const porNome = (a, b) => a.nome.localeCompare(b.nome, 'pt-BR');
     return {
       fez: pessoas.filter(entregou).sort(porNome),
@@ -608,13 +615,14 @@ window.Mestre = (() => {
 
   function pessoaHtml(p, fez) {
     const sub = [p.funcao, p.email].filter(Boolean).map(esc).join(' · ')
-      + (!fez && p.preenchidos.length ? `${p.funcao || p.email ? ' · ' : ''}enviou RDO, mas o nome não está na Mão de Obra`
+      + (!fez && p.preenchidos.length ? `${p.funcao || p.email ? ' · ' : ''}enviou RDO, mas está com Falta na Mão de Obra`
         : !fez && p.rdos.length ? `${p.funcao || p.email ? ' · ' : ''}só RDO em branco no dia` : '')
       + (!fez && p.parecidos?.length ? `<br><strong>Nome parecido</strong> ${p.parecidos.map((x) => `no RDO de ${esc(x.r.nome || x.r.email || 'outra pessoa')}: "${esc(x.nome)}"`).join('; ')} — confira`
         : '')
       + (fez && p.conferir?.length && p.conferir.length === p.noRdo.length
         ? `<br><strong>Conferir</strong> ${p.conferir.map((x) => `no RDO de ${esc(x.r.nome || x.r.email || 'outra pessoa')} está "${esc(x.nome)}" (${x.motivo})`).join('; ')}`
         : '')
+      + (fez && p.semNomeNaMao ? `${p.funcao || p.email ? ' · ' : ''}enviou o próprio RDO, mas o nome não está na Mão de Obra` : '')
       + (fez && p.viaOutros?.length ? `${p.funcao || p.email ? ' · ' : ''}está no RDO de ${p.viaOutros.map((r) => esc(r.nome || r.email || 'outra pessoa')).join(', ')}` : '');
     const rdosVistos = [...p.rdos, ...(p.viaOutros || []).filter((r) => !p.rdos.includes(r))];
     const rdos = rdosVistos.map((r) => `

@@ -273,6 +273,18 @@ window.Store = (() => {
     }
   }
 
+  // v64 (14/12/2026): por que a última gravação falhou. Antes toda falha virava "sem espaço",
+  // até RDO que sumiu do aparelho ou alteração que quebrou no meio.
+  //  'espaco' = o localStorage não coube; 'sumiu' = o RDO não está neste aparelho;
+  //  'erro' = a alteração quebrou; '' = a última gravou.
+  let falha = '';
+  let liberando = false;
+  const MENSAGENS = {
+    espaco: 'Não foi possível salvar: o aparelho está sem espaço. Faça a Cópia de Segurança e apague RDOs antigos já enviados.',
+    sumiu: 'Este RDO não está mais neste aparelho (apagado ou de outra conta). Volte ao início e abra de novo.',
+    erro: 'Não foi possível salvar esta alteração. Tente de novo; se repetir, avise o supervisor.',
+  };
+
   function save() {
     const novaRev = `${Date.now().toString(36)}-${uid()}`;
     try {
@@ -280,8 +292,15 @@ window.Store = (() => {
       localStorage.setItem(chaveRev(), novaRev);
       localStorage.setItem(chave(), JSON.stringify(db));
     } catch {
+      falha = 'espaco';
+      // foto antiga gravada dentro do RDO ocupa o espaço: tenta passar para o IndexedDB
+      if (!liberando && window.Fotos?.migrar) {
+        liberando = true;
+        Promise.resolve().then(() => window.Fotos.migrar(window.Store)).catch(() => {}).finally(() => { liberando = false; });
+      }
       return false;
     }
+    falha = '';
     revVista = novaRev;
     // com conta na central, o que foi gravado sobe sozinho quando houver internet
     window.Conta?.agendar?.();
@@ -680,10 +699,15 @@ window.Store = (() => {
     },
 
     /** Salva alterações de um RDO; devolve false quando a cota estoura. */
+    /** Motivo da última falha de gravação: 'espaco', 'sumiu', 'erro' ou '' (gravou). */
+    get ultimaFalha() { return falha; },
+    /** Texto para a tela conforme o motivo da última falha. */
+    mensagemFalha() { return MENSAGENS[falha] || MENSAGENS.erro; },
+
     update(id, mutate) {
       recarregarSeMudou();
       const i = db.rdos.findIndex((r) => r.id === id);
-      if (i < 0) return false;
+      if (i < 0) { falha = 'sumiu'; return false; }
       const antes = JSON.stringify(db.rdos[i]);
       const carimbo = db.rdos[i].atualizado;
       try {
@@ -691,6 +715,7 @@ window.Store = (() => {
       } catch {
         // a alteração quebrou no meio (item que sumiu, dado torto): nada fica pela metade
         db.rdos[i] = JSON.parse(antes);
+        falha = 'erro';
         return false;
       }
       enxugar(db.rdos[i]);

@@ -7,7 +7,6 @@ window.N3Telas = (() => {
   'use strict';
 
   const { icon, esc, fmtDate, toast, sheet, confirmar } = UI;
-  const SEM_ESPACO = 'Não foi possível salvar: o aparelho está sem espaço. Apague relatórios antigos.';
 
   let abertoId = null;   // N3 aberto no detalhe (null: lista)
   let escolhidas = null; // categorias marcadas antes de gerar a análise ({ id: Set })
@@ -37,7 +36,7 @@ window.N3Telas = (() => {
       if (i < 0) throw new Error('sumiu');
       d.n3[i] = item;
     });
-    if (!ok) toast(SEM_ESPACO);
+    if (!ok) toast(Store.mensagemFalha());
     return ok;
   }
 
@@ -74,7 +73,7 @@ window.N3Telas = (() => {
       const i = d.n3.findIndex((x) => x.id === item.id);
       if (i >= 0) d.n3[i] = { ...d.n3[i], atualizado: Math.max(Date.now(), (Number(d.n3[i].atualizado) || 0) + 1) };
     });
-    if (!ok) { Fotos.remover([guardada]); toast(SEM_ESPACO); return; }
+    if (!ok) { Fotos.remover([guardada]); toast(Store.mensagemFalha()); return; }
     if (velha) Fotos.remover([velha]);
     toast('Foto anexada.');
     app.render();
@@ -130,7 +129,7 @@ window.N3Telas = (() => {
     if (!valores) return;
     const r = N3.novo({ ...valores, autor: eu(rdo) });
     if (!r.ok) { toast(r.erro); return; }
-    if (!Store.update(rdo.id, (d) => { d.n3.push(r.item); })) { toast(SEM_ESPACO); return; }
+    if (!Store.update(rdo.id, (d) => { d.n3.push(r.item); })) { toast(Store.mensagemFalha()); return; }
     abertoId = r.item.id;
     escolhidas = null;
     if (r.item.grave === 'sim') {
