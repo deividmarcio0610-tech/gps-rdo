@@ -10,7 +10,7 @@ window.Pwa = (() => {
   const ouvintes = [];
 
   // versão do código deste build; subir junto com o versionName do Gradle e com VERSAO do sw.js
-  const VERSAO_APP = '1.21';
+  const VERSAO_APP = '1.22';
   const NATIVO = () => Boolean(window.Capacitor?.isNativePlatform?.());
 
   /** Endereço https limpo (só a origem) ou '' quando não é um endereço https válido. */
@@ -200,6 +200,11 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // v67 (16/12/2026): pedido do dono, filtro por pessoa e data no Controle. Vai também no APK 1.22.
+    v67: [
+      'Conta principal, Controle de RDO: agora dá para escolher a Pessoa e o Período (hoje, um mês ou as datas que você quiser) e ver os números dela.',
+      'Com Todos e um período, aparece uma linha por pessoa com quantos dias fez, quantos não fez e quantos RDOs enviou. Toque na pessoa para ver dia por dia.',
+    ],
     // v66 (16/12/2026): pedido do dono, o N3 emite relatório como o RDO. Vai também no APK 1.21.
     v66: [
       'N3 · Segurança: agora emite relatório em PDF no padrão do RDO, de todos os N3 do dia ou de um só. Dá para enviar, abrir ou baixar.',

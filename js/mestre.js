@@ -115,6 +115,8 @@ window.Mestre = (() => {
   function limpar() {
     cache = { chave: '', lista: [] };
     ctl = { chave: '', usuarios: [], rdos: [] };
+    pessoaCtl = '';
+    pessoaCtlNome = '';
     pronto = null;
     erro = '';
     erroCtl = '';
@@ -486,25 +488,31 @@ window.Mestre = (() => {
     };
   }
 
-  // ------------------------------------------------------------ controle do dia
+  // ------------------------------------------------------------ controle do dia e do período
   // Pedido de 09/11/2026: quem fez o RDO no dia escolhido (verde) e quem não fez (vermelho).
   // Abre numa aba própria, como o Gerar Relatório. A lista vem das contas cadastradas.
   const diaDaUrl = new URLSearchParams(location.search).get('dia');
-  let diaCtl = /^\d{4}-\d{2}-\d{2}$/.test(String(diaDaUrl || '')) ? diaDaUrl : hoje();
+  // Pedido do dono em 16/12/2026: filtro por pessoa e data, com os números. De e Até iguais é a
+  // tela do dia, como sempre foi; período ou pessoa escolhida mostram a contagem de dias.
+  let deCtl = /^\d{4}-\d{2}-\d{2}$/.test(String(diaDaUrl || '')) ? diaDaUrl : hoje();
+  let ateCtl = deCtl;
+  let pessoaCtl = '';               // id da conta; '' = todos
+  let pessoaCtlNome = '';           // fica para o período em que ela não aparece
   let ctl = { chave: '', usuarios: [], rdos: [] };
   let carregandoCtl = false;
   let erroCtl = '';
 
   async function carregarControle(app) {
-    const chave = diaCtl;
+    const [a, b] = [deCtl, ateCtl];
+    const chave = `${a}|${b}`;
     if (ctl.chave === chave || carregandoCtl) return;
     carregandoCtl = true;
     erroCtl = '';
     try {
       // aba nova: a sessão guardada demora um instante para voltar do banco
       await Nuvem.sessaoPronta();
-      const [usuarios, rdos] = await Promise.all([Nuvem.usuarios(), Nuvem.todos(chave, chave)]);
-      ctl = { chave, usuarios, rdos };
+      const [usuarios, rdos] = await Promise.all([Nuvem.usuarios(), Nuvem.todos(a, b)]);
+      ctl = { chave, usuarios, rdos, doServidor: rdos.doServidor };
     } catch (e) {
       erroCtl = e.message;
       ctl = { chave, usuarios: [], rdos: [] };
@@ -534,9 +542,11 @@ window.Mestre = (() => {
   const grafia = (w) => w.replace(/th/g, 't').replace(/ph/g, 'f').replace(/y/g, 'i').replace(/w/g, 'v')
     .replace(/z$/, 's').replace(/(.)\1+/g, '$1');
   /** Palavras do nome sem acento, caixa e preposições ("da", "de"...), com a grafia igualada. */
-  const palavrasCruas = (n) => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .split(/[^a-z0-9]+/).filter((x) => x && !['da', 'de', 'do', 'das', 'dos', 'e'].includes(x));
-  const palavrasNome = (n) => palavrasCruas(n).map(grafia);
+  // com memória: num período longo o mesmo nome é comparado milhares de vezes
+  const lembrar = (f) => { const m = new Map(); return (n) => { if (!m.has(n)) m.set(n, f(n)); return m.get(n); }; };
+  const palavrasCruas = lembrar((n) => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .split(/[^a-z0-9]+/).filter((x) => x && !['da', 'de', 'do', 'das', 'dos', 'e'].includes(x)));
+  const palavrasNome = lembrar((n) => palavrasCruas(n).map(grafia));
 
   /**
    * Nome da Mão de Obra é o da conta? Pedido do dono em 17/11/2026: o que estiver escrito,
@@ -551,9 +561,9 @@ window.Mestre = (() => {
   }
 
   /** Cada conta (sem a do supervisor) com os RDOs dela no dia; quem mandou e saiu da lista também aparece. */
-  function situacao() {
+  function situacao(doDia = ctl.rdos) {
     const porDono = new Map();
-    ctl.rdos.forEach((r) => {
+    doDia.forEach((r) => {
       if (!porDono.has(r.dono)) porDono.set(r.dono, []);
       porDono.get(r.dono).push(r);
     });
@@ -571,7 +581,7 @@ window.Mestre = (() => {
     //  - linha com Falta não conta; Falta num RDO e presente em outro conta pelo outro;
     //  - verde em que não dá para ter certeza (um nome só, grafia diferente, nome que serve para
     //    várias contas) leva o aviso "Conferir" com o nome como está escrito no RDO.
-    const preenchidosDoDia = ctl.rdos.filter((r) => temConteudo(r.json));
+    const preenchidosDoDia = doDia.filter((r) => temConteudo(r.json));
     const igual = (a, b) => palavrasNome(a).join(' ') === palavrasNome(b).join(' ');
     pessoas.forEach((p) => { p.noRdo = []; p.viaOutros = []; p.parecidos = []; p.conferir = []; });
     preenchidosDoDia.forEach((r) => (r.json.workforce || []).forEach((w) => {
@@ -613,7 +623,52 @@ window.Mestre = (() => {
     };
   }
 
-  function pessoaHtml(p, fez) {
+  const diaLocal = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+  /**
+   * Números do período por pessoa, somando a situação de cada dia (mesma regra do dia).
+   * "Não fez" só conta dia em que alguém da equipe enviou RDO preenchido: domingo, folga geral
+   * e dia futuro não viram falta. Conta nova não deve os dias de antes do cadastro. Num dia só,
+   * ele conta sempre, para dar o mesmo resultado da lista do dia.
+   */
+  function numeros(inicio, fim) {
+    const porDia = new Map();
+    ctl.rdos.forEach((r) => {
+      const d = String(r.json.date || '').slice(0, 10);
+      if (!porDia.has(d)) porDia.set(d, []);
+      porDia.get(d).push(r);
+    });
+    const dias = inicio === fim ? [inicio]
+      : [...porDia.keys()].filter((d) => porDia.get(d).some((r) => temConteudo(r.json))).sort();
+    const pessoas = new Map();
+    const de = (p) => {
+      if (!pessoas.has(p.id)) pessoas.set(p.id, { id: p.id, nome: p.nome, email: p.email, funcao: p.funcao, fez: [], naoFez: [], enviados: 0, soOutros: 0 });
+      return pessoas.get(p.id);
+    };
+    ctl.usuarios.filter((u) => !u.mestre).forEach(de);
+    dias.forEach((dia) => {
+      const s = situacao(porDia.get(dia) || []);
+      s.fez.forEach((p) => {
+        const x = de(p);
+        x.fez.push({ dia, p });
+        x.enviados += p.preenchidos.length;
+        if (!p.preenchidos.length) x.soOutros += 1;
+      });
+      s.naoFez.forEach((p) => {
+        const x = de(p);
+        x.enviados += p.preenchidos.length;
+        const criado = ctl.usuarios.find((u) => u.id === p.id)?.criado;
+        if (inicio !== fim && criado && dia < diaLocal(criado) && !p.rdos.length) return;
+        x.naoFez.push({ dia, p });
+      });
+    });
+    const lista = [...pessoas.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    // duas contas com o mesmo nome: o e-mail diz qual é qual
+    lista.forEach((p) => { p.rotulo = p.email && lista.some((o) => o.id !== p.id && o.nome === p.nome) ? `${p.nome} · ${p.email}` : p.nome; });
+    return { dias, lista, enviados: ctl.rdos.filter((r) => temConteudo(r.json)).length };
+  }
+
+  function pessoaHtml(p, fez, titulo = '') {
     const sub = [p.funcao, p.email].filter(Boolean).map(esc).join(' · ')
       + (!fez && p.preenchidos.length ? `${p.funcao || p.email ? ' · ' : ''}enviou RDO, mas está com Falta na Mão de Obra`
         : !fez && p.rdos.length ? `${p.funcao || p.email ? ' · ' : ''}só RDO em branco no dia` : '')
@@ -626,14 +681,14 @@ window.Mestre = (() => {
       + (fez && p.viaOutros?.length ? `${p.funcao || p.email ? ' · ' : ''}está no RDO de ${p.viaOutros.map((r) => esc(r.nome || r.email || 'outra pessoa')).join(', ')}` : '');
     const rdosVistos = [...p.rdos, ...(p.viaOutros || []).filter((r) => !p.rdos.includes(r))];
     const rdos = rdosVistos.map((r) => `
-      <button class="btn ghost" data-abrir-ctl="${esc(r.docId)}" style="padding:4px 10px;font-size:12px">
+      <button class="btn ghost" data-abrir-ctl="${esc(r.docId)}" style="padding:4px 12px;font-size:12px;min-height:44px">
         RDO ${esc(r.json.number)}${r.json.status === 'final' ? ' · finalizado' : ''}</button>`).join('');
     return `
       <div class="card ctl-pessoa" data-situacao="${fez ? 'fez' : 'nao-fez'}"
         style="border-left:5px solid var(${fez ? '--green' : '--red'});background:var(${fez ? '--green-soft' : '--red-soft'})">
         <div class="body">
           <div class="name" style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-            <span>${esc(p.nome)}</span>
+            <span>${esc(titulo || p.nome)}</span>
             <span class="badge ${fez ? 'green' : 'red'}">${fez ? 'Fez' : 'Não fez'}</span>
           </div>
           ${sub ? `<div class="sub">${sub}</div>` : ''}
@@ -642,11 +697,76 @@ window.Mestre = (() => {
       </div>`;
   }
 
+  const dias = (n) => `${n} ${n === 1 ? 'dia' : 'dias'}`;
+  const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const comSemana = (iso) => `${fmtDate(iso)} · ${SEMANA[new Date(`${iso}T12:00:00`).getDay()]}`;
+  const numeroHtml = (valor, rotulo, cor = '') => `<div class="ctl-num${cor ? ` ${cor}` : ''}"><strong>${valor}</strong><span>${esc(rotulo)}</span></div>`;
+
+  // ---- atalho "Período": só preenche De e Até
+  const mesesCtl = () => {
+    const [a, m] = hoje().split('-').map(Number);
+    return Array.from({ length: 12 }, (_, i) => diaLocal(new Date(a, m - 1 - i, 1)).slice(0, 7));
+  };
+  const fimDoMesCtl = (mes) => {
+    const [a, m] = mes.split('-').map(Number);
+    return mes === hoje().slice(0, 7) ? hoje() : diaLocal(new Date(a, m, 0));
+  };
+  function atalhoCtl() {
+    if (deCtl === hoje() && ateCtl === hoje()) return 'hoje';
+    return mesesCtl().find((m) => deCtl === `${m}-01` && ateCtl === fimDoMesCtl(m)) || '';
+  }
+
+  /** Uma pessoa: os números e dia por dia, do mais novo para o mais antigo. */
+  function umaPessoaHtml(n) {
+    const x = n.lista.find((p) => p.id === pessoaCtl) || { fez: [], naoFez: [], enviados: 0, soOutros: 0 };
+    const cartoes = (l, fez) => l.slice().reverse().map(({ dia, p }) => pessoaHtml({ ...p, funcao: '', email: '' }, fez, comSemana(dia))).join('');
+    return `
+      <div class="ctl-numeros">
+        ${numeroHtml(x.fez.length, x.fez.length === 1 ? 'dia que fez' : 'dias que fez', 'fez')}
+        ${numeroHtml(x.naoFez.length, x.naoFez.length === 1 ? 'dia que não fez' : 'dias que não fez', 'nao-fez')}
+        ${numeroHtml(x.enviados, x.enviados === 1 ? 'RDO que enviou' : 'RDOs que enviou')}
+        ${numeroHtml(x.soOutros, x.soOutros === 1 ? 'dia só no RDO de outra pessoa' : 'dias só no RDO de outra pessoa')}
+      </div>
+      ${!x.fez.length && !x.naoFez.length ? `<div class="empty">Nada de ${esc(pessoaCtlNome)} para contar neste período.</div>` : ''}
+      ${x.naoFez.length ? `<div class="section-label">Não fez · ${dias(x.naoFez.length)}</div><div class="lista-cartoes">${cartoes(x.naoFez, false)}</div>` : ''}
+      ${x.fez.length ? `<div class="section-label">Fez · ${dias(x.fez.length)}</div><div class="lista-cartoes">${cartoes(x.fez, true)}</div>` : ''}`;
+  }
+
+  /** Todos, num período: uma linha por pessoa, quem mais deixou de fazer primeiro. Tocar abre a pessoa. */
+  function todosNoPeriodoHtml(n) {
+    if (!n.lista.length) return '<div class="empty">Nenhuma conta de funcionário cadastrada.</div>';
+    const ordem = n.lista.slice().sort((a, b) => b.naoFez.length - a.naoFez.length);
+    return `
+      <div class="ctl-numeros">
+        ${numeroHtml(n.enviados, n.enviados === 1 ? 'RDO enviado' : 'RDOs enviados')}
+        ${numeroHtml(n.dias.length, n.dias.length === 1 ? 'dia com RDO' : 'dias com RDO')}
+      </div>
+      <div class="section-label">Por pessoa · ${ordem.length}</div>
+      <div class="lista-cartoes">${ordem.map((p) => `
+        <button type="button" class="card linha-rdo ctl-linha" data-ctl-pessoa="${esc(p.id)}">
+          <span class="body">
+            <span class="name">${esc(p.rotulo)}</span>
+            <span class="ctl-selos"><span class="badge green">Fez ${dias(p.fez.length)}</span>
+              <span class="badge ${p.naoFez.length ? 'red' : 'gray'}">Não fez ${dias(p.naoFez.length)}</span>
+              <span class="badge gray">${p.enviados} ${p.enviados === 1 ? 'RDO enviado' : 'RDOs enviados'}</span></span>
+          </span>
+        </button>`).join('')}</div>`;
+  }
+
   function controle(app) {
     carregarControle(app);
+    const umDia = deCtl === ateCtl;
+    const semLista = carregandoCtl || ctl.chave !== `${deCtl}|${ateCtl}` || Boolean(erroCtl);
+    const n = semLista ? null : numeros(deCtl, ateCtl);
+    const pessoas = n ? n.lista.map((p) => ({ id: p.id, rotulo: p.rotulo })) : [];
+    if (pessoaCtl && !pessoas.some((p) => p.id === pessoaCtl)) pessoas.push({ id: pessoaCtl, rotulo: pessoaCtlNome });
+    const opcao = (valor, rotulo, atual) => `<option value="${esc(valor)}"${valor === atual ? ' selected' : ''}>${esc(rotulo)}</option>`;
+    const atalho = atalhoCtl();
     let corpo;
-    if (carregandoCtl || ctl.chave !== diaCtl) corpo = '<div class="empty">Buscando as contas e os RDOs no banco...</div>';
+    if (carregandoCtl || (semLista && !erroCtl)) corpo = '<div class="empty">Buscando as contas e os RDOs no banco...</div>';
     else if (erroCtl) corpo = `<div class="aviso erro">${esc(erroCtl)}</div>`;
+    else if (pessoaCtl) corpo = umaPessoaHtml(n);
+    else if (!umDia) corpo = todosNoPeriodoHtml(n);
     else {
       const { fez, naoFez } = situacao();
       corpo = !fez.length && !naoFez.length
@@ -664,16 +784,51 @@ window.Mestre = (() => {
     return {
       titulo: 'Controle de RDO',
       html: `
-        <div class="field"><label for="ctl-dia">Dia</label>
-          <input id="ctl-dia" type="date" value="${esc(diaCtl)}"></div>
+        <div class="field"><label for="ctl-pessoa">Pessoa</label>
+          <select id="ctl-pessoa"${semLista ? ' disabled' : ''}>${opcao('', 'Todos', pessoaCtl)}${pessoas.map((p) => opcao(p.id, p.rotulo, pessoaCtl)).join('')}</select></div>
+        <div class="field"><label for="ctl-periodo">Período</label>
+          <select id="ctl-periodo">${atalho ? '' : opcao('', 'Outras datas', '')}${opcao('hoje', 'Hoje', atalho)}${mesesCtl().map((m) => opcao(m, window.Pdf.nomeMes(m), atalho)).join('')}</select></div>
+        <div class="de-ate">
+          <div class="field"><label for="ctl-de">De</label>
+            <input id="ctl-de" type="date" value="${esc(deCtl)}"></div>
+          <div class="field"><label for="ctl-ate">Até</label>
+            <input id="ctl-ate" type="date" value="${esc(ateCtl)}"></div>
+        </div>
         <button class="btn ghost" data-act="ctl-atualizar" style="font-size:12.5px">Atualizar</button>
-        <div class="section-label">${fmtDate(diaCtl)}</div>
+        <div class="section-label">${pessoaCtl ? `${esc(pessoaCtlNome)} · ` : ''}${umDia ? fmtDate(deCtl) : `${fmtDate(deCtl)} a ${fmtDate(ateCtl)}`}</div>
+        ${n && ctl.doServidor === false ? '<div class="aviso erro">Sem sinal: estes números são da última lista que o aparelho guardou e podem estar desatualizados.</div>' : ''}
         ${corpo}
+        ${umDia ? '' : '<p class="dica">"Não fez" conta só os dias em que alguém da equipe enviou RDO, a partir do cadastro da pessoa. Folga e domingo sem RDO nenhum não entram.</p>'}
         <p class="dica">Verde: o nome da pessoa (completo ou só uma parte) está na Mão de Obra, sem Falta, de algum RDO preenchido nesse dia, o dela ou o de outra pessoa. "Conferir" aparece quando o nome do RDO é só uma parte, tem grafia diferente ou serve para mais de uma conta. Vermelho: o nome não está em nenhum RDO do dia. RDO feito sem internet só conta depois que subir.</p>`,
       bind(root) {
-        root.querySelector('#ctl-dia')?.addEventListener('change', (e) => {
+        const escolher = (id) => {
+          pessoaCtlNome = n?.lista.find((p) => p.id === id)?.nome || '';
+          pessoaCtl = id;
+          app.render();
+        };
+        root.querySelector('#ctl-pessoa')?.addEventListener('change', (e) => escolher(e.target.value));
+        root.querySelectorAll('[data-ctl-pessoa]').forEach((b) => b.addEventListener('click', () => {
+          escolher(b.dataset.ctlPessoa);
+          window.scrollTo?.(0, 0);
+        }));
+        root.querySelector('#ctl-periodo')?.addEventListener('change', (e) => {
+          const v = e.target.value;
+          if (!v) return;
+          deCtl = v === 'hoje' ? hoje() : `${v}-01`;
+          ateCtl = v === 'hoje' ? hoje() : fimDoMesCtl(v);
+          app.render();
+        });
+        // datas trocadas: a outra acompanha, em vez de um período de trás para a frente
+        root.querySelector('#ctl-de')?.addEventListener('change', (e) => {
           if (!e.target.value) return;
-          diaCtl = e.target.value;
+          deCtl = e.target.value;
+          if (ateCtl < deCtl) ateCtl = deCtl;
+          app.render();
+        });
+        root.querySelector('#ctl-ate')?.addEventListener('change', (e) => {
+          if (!e.target.value) return;
+          ateCtl = e.target.value;
+          if (deCtl > ateCtl) deCtl = ateCtl;
           app.render();
         });
         root.querySelector('[data-act="ctl-atualizar"]')?.addEventListener('click', () => {
