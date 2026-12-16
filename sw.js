@@ -3,7 +3,7 @@
  * Estratégia — rede primeiro para o HTML (pega versão nova quando há internet),
  * cache primeiro para os demais arquivos, que só mudam junto com uma versão.
  */
-const VERSAO = 'gps-rdo-v64';
+const VERSAO = 'gps-rdo-v65';
 const ESSENCIAIS = [
   './',
   'index.html',
@@ -11,6 +11,8 @@ const ESSENCIAIS = [
   'manifest.webmanifest',
   'js/firebase-config.js',
   'js/nuvem.js',
+  'js/servidor-config.js',
+  'js/nuvem-api.js',
   'js/vendor/firebase-app-compat.js',
   'js/vendor/firebase-auth-compat.js',
   'js/vendor/firebase-firestore-compat.js',
@@ -77,6 +79,8 @@ self.addEventListener('fetch', (evento) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // conversa com o servidor (rdo-api) nunca passa pelo cache
+  if (url.pathname.startsWith(`${RAIZ}api/`)) return;
 
   // navegação: rede primeiro (pega a versão nova quando há internet), cache quando offline,
   // quando a rede demora demais ou quando o servidor responde com erro

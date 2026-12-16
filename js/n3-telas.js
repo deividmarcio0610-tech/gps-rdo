@@ -43,8 +43,9 @@ window.N3Telas = (() => {
   // ---------------------------------------------------------------- foto do N3
 
   const doisDigitos = (n) => String(n).padStart(2, '0');
+  /** Reduz, carimba e guarda a foto no N3. Devolve true só se ela ficou guardada. */
   async function anexarFoto(app, rdo, item, fase, arquivo, daCamera) {
-    if (!arquivo) return;
+    if (!arquivo) return false;
     toast('Anexando a foto...');
     const quando = daCamera || !arquivo.lastModified ? new Date() : new Date(arquivo.lastModified);
     const dataIso = `${quando.getFullYear()}-${doisDigitos(quando.getMonth() + 1)}-${doisDigitos(quando.getDate())}`;
@@ -59,7 +60,7 @@ window.N3Telas = (() => {
       guardada = await Fotos.salvar(await Fotos.reduzir(arquivo, { carimbo }));
     } catch {
       toast('Não foi possível anexar a foto.');
-      return;
+      return false;
     }
     // no máximo uma foto por fase: a nova troca a anterior
     const velha = N3.fotoDe(Store.find(rdo.id), item.id, fase);
@@ -73,10 +74,11 @@ window.N3Telas = (() => {
       const i = d.n3.findIndex((x) => x.id === item.id);
       if (i >= 0) d.n3[i] = { ...d.n3[i], atualizado: Math.max(Date.now(), (Number(d.n3[i].atualizado) || 0) + 1) };
     });
-    if (!ok) { Fotos.remover([guardada]); toast(Store.mensagemFalha()); return; }
+    if (!ok) { Fotos.remover([guardada]); toast(Store.mensagemFalha()); return false; }
     if (velha) Fotos.remover([velha]);
     toast('Foto anexada.');
     app.render();
+    return true;
   }
 
   function blocoFoto(rdo, item, fase, pode) {
@@ -89,8 +91,8 @@ window.N3Telas = (() => {
         ${pode ? `
           <p class="aviso">${esc(N3.AVISO_FOTO)}</p>
           <div class="btn-row">
-            <button class="btn ghost" data-foto-tirar="${esc(fase)}">${icon('camera', 16)}${foto ? 'Trocar foto' : 'Tirar foto'}</button>
-            <button class="btn ghost" data-foto-galeria="${esc(fase)}">${icon('image', 16)}Da galeria</button>
+            <button class="btn ghost" data-foto-tirar="${esc(fase)}">${icon('camera', 16)}${foto ? 'Tirar outra' : 'Tirar foto'}</button>
+            <button class="btn ghost" data-foto-galeria="${esc(fase)}">${icon('image', 16)}${foto ? 'Anexar outra' : 'Anexar foto'}</button>
           </div>
           <input type="file" accept="image/*" capture="environment" data-input-camera="${esc(fase)}" hidden>
           <input type="file" accept="image/*" data-input-galeria="${esc(fase)}" hidden>` : ''}
@@ -115,26 +117,36 @@ window.N3Telas = (() => {
   // ---------------------------------------------------------------- registrar
 
   async function registrar(app, rdo) {
-    const valores = await sheet({
-      title: 'Registrar N3',
-      text: 'Condição insegura, quase-acidente ou risco que você viu. Data, hora e autor entram sozinhos.',
-      fields: [
-        { key: 'descricao', label: `O que você viu? (até ${N3.LIMITES.descricao} letras)`, type: 'textarea', placeholder: 'Descreva o que viu, onde e o que podia acontecer' },
-        { key: 'grave', label: 'Houve lesão ou risco grave?', type: 'select', options: [{ value: '', label: 'Selecione' }, { value: 'nao', label: 'Não' }, { value: 'sim', label: 'Sim' }], value: '' },
-        { key: 'equipamento', label: 'Equipamento (opcional)', placeholder: 'Qual equipamento' },
-        { key: 'local', label: 'Local (opcional)', placeholder: 'Onde', value: rdo.location || '' },
-      ],
-      submit: 'Salvar N3',
-    });
-    if (!valores) return;
-    const r = N3.novo({ ...valores, autor: eu(rdo) });
-    if (!r.ok) { toast(r.erro); return; }
+    let valores = { descricao: '', grave: '', equipamento: '', local: rdo.location || '', foto: null };
+    let r;
+    // faltou algo: a folha volta com o que já foi escrito e com a foto escolhida
+    for (;;) {
+      valores = await sheet({
+        title: 'Registrar N3',
+        text: 'Condição insegura, quase-acidente ou risco que você viu. Data, hora e autor entram sozinhos.',
+        fields: [
+          { key: 'descricao', label: `O que você viu? (até ${N3.LIMITES.descricao} letras)`, type: 'textarea', placeholder: 'Descreva o que viu, onde e o que podia acontecer', value: valores.descricao },
+          { key: 'grave', label: 'Houve lesão ou risco grave?', type: 'select', options: [{ value: '', label: 'Selecione' }, { value: 'nao', label: 'Não' }, { value: 'sim', label: 'Sim' }], value: valores.grave },
+          { key: 'foto', label: 'Foto (opcional)', type: 'foto', aviso: N3.AVISO_FOTO, value: valores.foto },
+          { key: 'equipamento', label: 'Equipamento (opcional)', placeholder: 'Qual equipamento', value: valores.equipamento },
+          { key: 'local', label: 'Local (opcional)', placeholder: 'Onde', value: valores.local },
+        ],
+        submit: 'Salvar N3',
+      });
+      if (!valores) return;
+      const { foto: _, ...relato } = valores;
+      r = N3.novo({ ...relato, autor: eu(rdo) });
+      if (r.ok) break;
+      toast(r.erro);
+    }
     if (!Store.update(rdo.id, (d) => { d.n3.push(r.item); })) { toast(Store.mensagemFalha()); return; }
     abertoId = r.item.id;
     escolhidas = null;
+    // o relato já está salvo: se a foto falhar, o N3 fica e a foto entra depois pela tela dele
+    const fotoEntrou = valores.foto ? await anexarFoto(app, rdo, r.item, 'antes', valores.foto.arquivo, valores.foto.daCamera) : true;
     if (r.item.grave === 'sim') {
       await sheet({ title: 'Atenção', text: N3.AVISO_GRAVE, submit: 'Entendi', danger: true });
-    } else toast('N3 salvo.');
+    } else toast(fotoEntrou ? 'N3 salvo.' : 'N3 salvo sem a foto. Tente anexar de novo abaixo.');
     app.render();
   }
 

@@ -99,6 +99,46 @@ window.UI = (() => {
    * Modal em folha inferior. `campos` vira formulário; resolve com os valores
    * ou null quando cancela. Sem usar prompt()/confirm() do navegador.
    */
+  /** Campos `type: 'foto'` da folha: escolha, prévia e remoção. A prévia é só um endereço blob. */
+  function ligarCamposFoto(scrim, fields) {
+    const escolhidas = {};
+    const soltas = [];
+    scrim.querySelectorAll('[data-campo-foto]').forEach((bloco) => {
+      const key = bloco.dataset.campoFoto;
+      const previa = bloco.querySelector('[data-foto-previa]');
+      const img = previa.querySelector('img');
+      const nome = bloco.querySelector('[data-foto-nome]');
+      let url = '';
+      const soltar = () => { if (url) URL.revokeObjectURL(url); url = ''; };
+      const por = (foto) => {
+        soltar();
+        escolhidas[key] = foto || null;
+        previa.hidden = !foto;
+        nome.hidden = !foto;
+        nome.textContent = foto ? (foto.daCamera ? 'Foto tirada agora.' : 'Foto anexada do aparelho.') : '';
+        if (foto) { url = URL.createObjectURL(foto.arquivo); img.src = url; } else img.removeAttribute('src');
+      };
+      // arquivo que o aparelho não consegue abrir como imagem não fica escolhido
+      img.addEventListener('error', () => { if (url) { por(null); toast('Não foi possível abrir essa foto. Escolha outra.'); } });
+      bloco.querySelector('[data-foto-tira]').addEventListener('click', () => {
+        por(null);
+        bloco.querySelector('[data-foto-abre="galeria"]').focus();
+      });
+      bloco.querySelectorAll('[data-foto-entrada]').forEach((entrada) => {
+        const origem = entrada.dataset.fotoEntrada;
+        bloco.querySelector(`[data-foto-abre="${origem}"]`).addEventListener('click', () => entrada.click());
+        entrada.addEventListener('change', () => {
+          const arquivo = entrada.files?.[0];
+          entrada.value = '';
+          if (arquivo) por({ arquivo, daCamera: origem === 'camera' });
+        });
+      });
+      por(fields.find((f) => f.key === key)?.value || null);
+      soltas.push(soltar);
+    });
+    return { valores: () => escolhidas, soltar: () => soltas.forEach((f) => f()) };
+  }
+
   function sheet({ title, fields = [], text, submit = 'Salvar', danger = false, onOpen }) {
     return new Promise((resolve) => {
       const scrim = document.createElement('div');
@@ -136,6 +176,22 @@ window.UI = (() => {
         if (f.type === 'textarea') {
           return `<div class="field"><label for="${id}">${esc(f.label)}</label><textarea id="${id}" data-key="${esc(f.key)}" data-ditado placeholder="${esc(f.placeholder || '')}">${esc(f.value ?? '')}</textarea></div>`;
         }
+        // foto opcional: tirar na hora ou anexar uma já guardada no aparelho.
+        // Volta { arquivo, daCamera } ou null; quem chamou reduz e guarda.
+        if (f.type === 'foto') {
+          return `<div class="field" data-campo-foto="${esc(f.key)}" role="group" aria-labelledby="${id}">
+            <div class="rotulo" id="${id}">${esc(f.label)}</div>
+            <figure class="photo" data-foto-previa hidden><img alt="Foto escolhida">
+              <button type="button" class="rm" data-foto-tira aria-label="Remover foto">${icon('trash', 13)}</button></figure>
+            <p class="dica" data-foto-nome role="status" hidden></p>
+            <div class="btn-row">
+              <button type="button" class="btn ghost" data-foto-abre="camera">${icon('camera', 16)}Tirar foto</button>
+              <button type="button" class="btn ghost" data-foto-abre="galeria">${icon('image', 16)}Anexar foto</button>
+            </div>
+            <input type="file" accept="image/*" capture="environment" data-foto-entrada="camera" tabindex="-1" hidden>
+            <input type="file" accept="image/*" data-foto-entrada="galeria" tabindex="-1" hidden>
+            ${f.aviso ? `<p class="dica">${esc(f.aviso)}</p>` : ''}</div>`;
+        }
         const tipo = f.type || 'text';
         // número: aceita decimal e não tem teto, salvo quando o campo pede (min, max, step).
         // Antes todo número saía com max=100 e teclado sem vírgula: o horímetro não aceitava 1234,5.
@@ -156,8 +212,9 @@ window.UI = (() => {
           </div>
         </div>`;
 
+      const fotos = ligarCamposFoto(scrim, fields);
       const cancelar = () => fechar(null);
-      const fechar = (valor) => { abertas.delete(cancelar); scrim.remove(); resolve(valor); };
+      const fechar = (valor) => { abertas.delete(cancelar); fotos.soltar(); scrim.remove(); resolve(valor); };
       abertas.add(cancelar);
       scrim.addEventListener('click', (e) => {
         if (e.target === scrim) fechar(null);
@@ -180,6 +237,7 @@ window.UI = (() => {
           scrim.querySelectorAll('[data-checks]').forEach((bloco) => {
             valores[bloco.dataset.checks] = [...bloco.querySelectorAll('input:checked:not(:disabled)')].map((c) => c.value);
           });
+          Object.assign(valores, fotos.valores());
           fechar(valores);
         }
       });
@@ -210,7 +268,7 @@ window.UI = (() => {
       ligarDitado(scrim);
       onOpen?.(scrim);
       // a busca não ganha o foco sozinha: no celular o teclado subiria por cima da lista
-      const primeiro = scrim.querySelector('input:not([data-busca]), select, textarea');
+      const primeiro = scrim.querySelector('input:not([data-busca]):not([type="file"]), select, textarea');
       if (!primeiro?.readOnly) primeiro?.focus();
     });
   }

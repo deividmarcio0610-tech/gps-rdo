@@ -10,9 +10,23 @@ window.Pwa = (() => {
   const ouvintes = [];
 
   // versão do código deste build; subir junto com o versionName do Gradle e com VERSAO do sw.js
-  const VERSAO_APP = '1.19';
-  const APK_URL = 'https://github.com/deividmarcio0610-tech/gps-rdo/releases/latest/download/GPS-RDO.apk';
+  const VERSAO_APP = '1.20';
   const NATIVO = () => Boolean(window.Capacitor?.isNativePlatform?.());
+
+  /** Endereço https limpo (só a origem) ou '' quando não é um endereço https válido. */
+  const origemHttps = (u) => {
+    if (typeof u !== 'string' || !u) return '';
+    try { const x = new URL(u); return x.protocol === 'https:' ? x.origin : ''; } catch { return ''; }
+  };
+  // Saída do Firebase (etapa 4): com servidor próprio (js/servidor-config.js), a versão e o APK
+  // novos vêm dele, em /apk/. Sem servidor, continua a release do GitHub, como sempre foi.
+  const SERVIDOR = origemHttps(window.RDO_SERVIDOR);
+  const APK_URL = SERVIDOR
+    ? `${SERVIDOR}/apk/GPS-RDO.apk`
+    : 'https://github.com/deividmarcio0610-tech/gps-rdo/releases/latest/download/GPS-RDO.apk';
+  // Ponte da mudança de endereço: só no link antigo, que manda a pessoa para o endereço novo
+  // depois de os RDOs dela estarem no banco (mudarDeEndereco, mais abaixo).
+  const NOVO_ENDERECO = origemHttps(window.RDO_NOVO_ENDERECO);
 
   const instalado = () =>
     window.matchMedia('(display-mode: standalone)').matches ||
@@ -186,6 +200,13 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // v65 (16/12/2026): pedido do dono, anexar foto no N3. Vai também no APK 1.20: quem usa o APK
+    // 1.19 (v63) pula a v64 e vê só esta lista, então ela repete o principal da v64.
+    v65: [
+      'N3 · Segurança: ao registrar, agora dá para Tirar foto ou Anexar foto que já está no aparelho. Dentro de cada N3, as fotos de antes e de depois têm os mesmos dois botões.',
+      'Faltou responder algo no registro do N3? A tela volta com o que você já escreveu e com a foto escolhida.',
+      'Para quem usa o app Android: entrou também a correção do RDO que não salvava por falta de espaço.',
+    ],
     // v64 (14/12/2026): "RDO não salva" com o aviso "Sem espaço" e Controle todo vermelho.
     v64: [
       'RDO que não salvava: a foto não fica mais guardada dentro do RDO quando o aparelho falha ao guardá-la. Ela era a causa do aviso "sem espaço" e travava o RDO inteiro.',
@@ -397,9 +418,71 @@ window.Pwa = (() => {
     }
   }
 
+  /*
+   * Mudança de endereço do link (saída do Firebase). Os RDOs do navegador ficam guardados no
+   * endereço antigo e não passam sozinhos para o novo: só vão pelo banco. Por isso a pessoa só é
+   * mandada para o endereço novo quando nada dela ficou para trás: sem RDO no aparelho, ou com
+   * conta e tudo enviado. Faltando algo, o app tenta enviar e, se não der, avisa e fica onde está.
+   * O APK não muda de endereço (os RDOs dele ficam em https://localhost).
+   * Devolve 'fica' (nada a fazer), 'espera' (tenta de novo depois) ou 'muda'.
+   */
+  const CHAVE_MUDANCA_AVISO = 'gps_rdo_mudanca_aviso_v1';
+  let mudando = false;
+  async function mudarDeEndereco() {
+    if (NATIVO() || !NOVO_ENDERECO || location.origin === NOVO_ENDERECO || mudando) return 'fica';
+    if (window.UI?.haFolhaAberta?.() || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return 'espera';
+    mudando = true;
+    try {
+      const conta = window.Conta;
+      const temRdo = (window.Store?.rdos?.length || 0) > 0;
+      let recusados = 0;
+      if (temRdo) {
+        if (!conta?.ativo?.()) {
+          avisarMudancaUmaVez('sem-conta', 'O GPS-RDO vai mudar de endereço', 'Os RDOs deste aparelho só passam para o endereço novo pela sua conta. Entre ou crie a conta em Minha Conta: os RDOs sobem para o banco e depois o app muda sozinho.');
+          return 'espera';
+        }
+        if (navigator.onLine === false) return 'espera';
+        await conta.enviarTudo({ silencioso: true, completo: true });
+        if (conta.pendentes().length) {
+          avisarMudancaUmaVez('pendente', 'O GPS-RDO vai mudar de endereço', 'Ainda há RDO deste aparelho esperando envio. Assim que todos subirem para o banco, o app muda de endereço sozinho. Nada é perdido.');
+          return 'espera';
+        }
+        recusados = conta.comErro?.().length || 0;
+      }
+      const sim = await window.UI.sheet({
+        title: 'O GPS-RDO mudou de endereço',
+        text: `O endereço novo é ${NOVO_ENDERECO.replace(/^https:\/\//, '')}.${temRdo ? ' Seus RDOs já estão no banco e aparecem lá quando você entrar na conta.' : ''}${recusados ? ` ${recusados} RDO(s) recusado(s) pelo banco continuam só neste endereço antigo.` : ''} Se o app estiver na tela de início, instale de novo pelo endereço novo.`,
+        fields: [],
+        submit: 'Abrir o endereço novo',
+      });
+      if (!sim) return 'espera';
+      location.replace(`${NOVO_ENDERECO}/`);
+      return 'muda';
+    } finally {
+      mudando = false;
+    }
+  }
+
+  /** Aviso da mudança que não deu para fazer agora: uma vez por motivo e por dia. */
+  function avisarMudancaUmaVez(motivo, titulo, texto) {
+    const marca = `${motivo}|${new Date().toISOString().slice(0, 10)}`;
+    try {
+      if (localStorage.getItem(CHAVE_MUDANCA_AVISO) === marca) return;
+      localStorage.setItem(CHAVE_MUDANCA_AVISO, marca);
+    } catch { /* sem espaço: avisa assim mesmo */ }
+    window.UI?.sheet?.({ title: titulo, text: texto, fields: [], submit: 'Entendi' })?.catch?.(() => {});
+  }
+
   /** Chamado uma vez pelo app.js depois da primeira tela: avisos de atualização. */
   function iniciarAvisos() {
     avisarSeAtualizou().catch(() => {});
+    if (!NATIVO() && NOVO_ENDERECO) {
+      setTimeout(() => { mudarDeEndereco().catch(() => {}); }, 2500);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') mudarDeEndereco().catch(() => {});
+      });
+      window.addEventListener('online', () => { mudarDeEndereco().catch(() => {}); });
+    }
     if (!NATIVO()) return;
     setTimeout(() => { oferecerApkNovo().catch(() => {}); }, 2500);
     document.addEventListener('visibilitychange', () => {
@@ -409,15 +492,19 @@ window.Pwa = (() => {
 
   /**
    * No APK não há atualização silenciosa: o Android só instala outro APK com confirmação.
-   * Aqui só se descobre se a release publicada é mais nova que este build, para avisar.
+   * Aqui só se descobre se a versão publicada é mais nova que este build, para avisar.
+   * Com servidor próprio: {"versao":"1.21"} em <servidor>/apk/versao.json. Sem: release do GitHub.
    */
   async function versaoNovaDoApk() {
     if (!NATIVO() || !navigator.onLine) return null;
     try {
-      const r = await fetch('https://api.github.com/repos/deividmarcio0610-tech/gps-rdo/releases/latest', { cache: 'no-store' });
+      const r = SERVIDOR
+        ? await fetch(`${SERVIDOR}/apk/versao.json?x=${Date.now()}`, { cache: 'no-store' })
+        : await fetch('https://api.github.com/repos/deividmarcio0610-tech/gps-rdo/releases/latest', { cache: 'no-store' });
       if (!r.ok) return null;
-      const tag = String((await r.json()).tag_name || '').replace(/^v/i, '');
-      if (!tag) return null;
+      const dados = await r.json();
+      const tag = String((SERVIDOR ? dados.versao : dados.tag_name) || '').replace(/^v/i, '');
+      if (!/^\d+(\.\d+)*$/.test(tag)) return null;
       const numero = (v) => String(v).split('.').map((n) => Number(n) || 0);
       const [a, b] = [numero(tag), numero(VERSAO_APP)];
       for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
@@ -444,6 +531,7 @@ window.Pwa = (() => {
   return {
     registrar, escutarConvite, podeInstalar, instalar, aoMudar, instalado, ehIOS, ehAndroid,
     checarAtualizacao, atualizarAgora, versao: () => VERSAO_APP, apkUrl: APK_URL, versaoNovaDoApk, versaoDoSite, iniciarAvisos, oferecerApkNovo,
+    mudarDeEndereco, novoEndereco: NOVO_ENDERECO,
     NOVIDADES,
   };
 })();

@@ -317,6 +317,10 @@ body.dark .action-card .badge-count { background: rgba(255, 255, 255, 0.09); col
 .field[hidden] { display: none; }
 .field > label { font-size: 11.5px; font-weight: 600; color: var(--text-soft); }
 .field > label .req { color: var(--orange); }
+/* campo de foto da folha: tirar ou anexar, com prévia */
+.field > .rotulo { font-size: 11.5px; font-weight: 600; color: var(--text-soft); }
+[data-campo-foto] .photo { aspect-ratio: 4 / 3; max-height: 220px; width: 100%; box-shadow: none; }
+[data-campo-foto] .photo .rm { width: 44px; height: 44px; }
 
 /* 16px nos campos: com fonte menor o iPhone amplia a página ao tocar no campo
    e não volta sozinho (era o "tamanho de tela errado") */
