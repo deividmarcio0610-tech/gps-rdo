@@ -1127,5 +1127,6 @@ body.campo .ver-senha { font-size: 15px; }
 .bi-top td:nth-child(2), .bi-top th:nth-child(2) { text-align: left; width: 100%; }
 
 /* N3 (revisão de 04/12/2026): relato com as quebras de linha digitadas; destaque em vermelho */
+.n3-selos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .n3-relato { white-space: pre-wrap; overflow-wrap: anywhere; }
 .txt-red { color: var(--red); }

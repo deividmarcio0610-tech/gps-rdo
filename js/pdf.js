@@ -626,6 +626,151 @@ window.Pdf = (() => {
     // cadastro não entram no PDF: o bloco antigo de quem preencheu saiu junto.
   }
 
+  // ---------------------------------------------------------------- relatório do N3
+  /*
+   * Relatório N3 · Segurança (pedido de 16/12/2026: "emita relatório tipo o RDO"). Cabeçalho
+   * igual ao da folha do RDO e uma folha por N3: relato, pontos de atenção, medidas de
+   * controle, tratamento, fotos de antes e depois e assinaturas. Texto comprido segue na
+   * página seguinte; nada é cortado sem aviso.
+   */
+  const AVISO_N3 = 'Documento de apoio: confira no local com a supervisão e a Segurança do Trabalho. Não substitui o canal oficial do cliente, a CAT nem a permissão de trabalho.';
+
+  async function escreverN3(doc, rdo, item, n, total, fotos) {
+    const margem = 10;
+    const larg = doc.internal.pageSize.getWidth();
+    const util = larg - margem * 2;
+    const fim = doc.internal.pageSize.getHeight() - 10;
+    const rotulo = { font: 'helvetica', bold: true, size: 7, align: 'center', fill: CINZA };
+    const valor = { font: 'times', bold: true, size: 8 };
+    const laranja = { fill: LARANJA, color: BRANCO, bold: true, size: 8.5, align: 'center' };
+    let y = TOPO;
+    const caber = (h) => { if (y + h > fim) { doc.addPage(); y = 12; } };
+    const titulo = (t, junto = 12) => { caber(6 + junto); celula(doc, margem, y, util, 6, t, laranja); y += 6; };
+    // linha de pares rótulo/valor; `pesos` são as larguras em fração da folha
+    const linhaDados = (pares, h = 6.4) => {
+      let x = margem;
+      pares.forEach(([r, v, wr, wv]) => {
+        celula(doc, x, y, util * wr, h, r, rotulo);
+        celula(doc, x + util * wr, y, util * wv, h, v || '—', valor);
+        x += util * (wr + wv);
+      });
+      y += h;
+    };
+    const tabela = (body, columnStyles = {}, head) => {
+      doc.autoTable({
+        startY: y, margin: { top: 12, bottom: 12, left: margem, right: margem }, tableWidth: util,
+        ...(head ? { head: [head] } : {}), body, theme: 'grid', rowPageBreak: 'auto',
+        styles: { font: 'helvetica', fontSize: 8.5, cellPadding: PAD, overflow: 'linebreak', textColor: TINTA, lineColor: [0, 0, 0], lineWidth: FINA },
+        headStyles: { fillColor: CINZA, textColor: TINTA, fontStyle: 'bold', fontSize: 7.5 },
+        columnStyles,
+      });
+      y = doc.lastAutoTable.finalY;
+    };
+    const quando = new Date(item.criadoEm);
+    const dois = (v) => String(v).padStart(2, '0');
+    const registrado = Number.isNaN(quando.getTime()) ? '' : `${dois(quando.getDate())}/${dois(quando.getMonth() + 1)}/${quando.getFullYear()} ${dois(quando.getHours())}:${dois(quando.getMinutes())}`;
+
+    // cabeçalho: o mesmo da folha do RDO
+    celula(doc, margem, y, util, ALTURAS[0], 'RELATÓRIO N3 · SEGURANÇA', { bold: true, size: 15, align: 'center', borda: false, min: 15 });
+    const logos = window.LogosRdo || {};
+    if (logos.inhaus) imagemNoQuadro(doc, logos.inhaus.src, 11.2, y + 0.6, 26, ALTURAS[0] - 1.2);
+    if (logos.gps) imagemNoQuadro(doc, logos.gps.src, 182, y + 1.3, 16.5, ALTURAS[0] - 2.6);
+    y += ALTURAS[0];
+    titulo(`N3 ${n} de ${total} — RDO ${rdo.number || ''}`.trim());
+    linhaDados([['Contrato', CONTRATO, 0.13, 0.2], ['Cliente', rdo.cliente, 0.13, 0.2], ['Data do RDO', rdo.date ? fmtDate(rdo.date) : '', 0.14, 0.2]]);
+    linhaDados([['Complexo', rdo.complexo, 0.13, 0.2], ['Gerência', rdo.gerencia, 0.13, 0.2], ['Registrado em', registrado, 0.14, 0.2]]);
+    linhaDados([['Registrado por', item.autor?.nome, 0.13, 0.53], ['Lesão/risco grave', item.grave === 'sim' ? 'SIM' : 'Não', 0.14, 0.2]]);
+    linhaDados([['Local', item.local, 0.13, 0.37], ['Equipamento', item.equipamento, 0.13, 0.37]]);
+    const a = item.analise;
+    linhaDados([
+      ['Nível', a ? `${a.nivel} (${a.nivelOrigem === 'conferido' ? 'conferido por pessoa autorizada' : 'sugerido pelo app'})` : 'Não avaliado', 0.13, 0.37],
+      ['Situação', window.N3.ROTULO_STATUS[item.status] || item.status, 0.13, 0.37],
+    ]);
+
+    y += 3;
+    titulo('O QUE FOI VISTO');
+    tabela([[item.descricao]]);
+
+    const { confirmado, pontos, primeira, medidas } = window.N3Motor.pontosEMedidas(item);
+    const origem = confirmado ? '' : ' — SUGESTÃO DO APP, NÃO CONFIRMADA';
+    y += 3;
+    titulo(`PONTOS DE ATENÇÃO (SEGURANÇA)${pontos.length ? origem : ''}`);
+    if (pontos.length) tabela(pontos.map((p, i) => [String(i + 1), p.nome, p.nr]), { 0: { cellWidth: 8, halign: 'center' }, 1: { cellWidth: 82, fontStyle: 'bold' } }, ['Nº', 'Ponto de atenção', 'Norma de referência']);
+    else tabela([['Nenhum ponto de atenção marcado. Isso não quer dizer que não há risco.']]);
+
+    y += 3;
+    titulo(`MEDIDAS DE CONTROLE${medidas.length ? origem : ''}`);
+    const linhasMedidas = [...(primeira ? [['Primeiro', `${primeira}.`]] : []), ...medidas.map((m) => [m.tipo, m.textos.map((t) => (m.textos.length > 1 ? `• ${t}` : t)).join('\n')])];
+    if (linhasMedidas.length) tabela(linhasMedidas, { 0: { cellWidth: 30, fontStyle: 'bold' } }, ['Tipo', 'Medida']);
+    else tabela([['Nenhuma medida de controle registrada.']]);
+
+    const d = item.depois || {};
+    y += 3;
+    titulo('TRATAMENTO');
+    tabela([
+      ['Ação feita ou a fazer', d.acao || 'Não informada'],
+      ['Responsável e prazo', [d.responsavel || 'Sem responsável', d.prazo ? `prazo ${fmtDate(d.prazo)}` : 'sem prazo'].join(' — ')],
+      ['Quem executou', d.executor || 'Não informado'],
+    ], { 0: { cellWidth: 42, fontStyle: 'bold' } });
+
+    // fotos: antes e depois lado a lado
+    const fases = [['antes', 'ANTES'], ['depois', 'DEPOIS']].map(([fase, t]) => [t, window.N3.fotoDe(fotos.rdo, item.id, fase)]).filter(([, f]) => f);
+    if (fases.length) {
+      const vao = 6;
+      const w = (util - vao) / 2;
+      y += 3;
+      // a foto encolhe (até 42 mm) para as assinaturas ficarem na mesma folha
+      const sobra = fim - y - (6 + 2 + 4.5) - (3 + 29);
+      const alt = sobra >= 42 ? Math.min(62, sobra) : 62;
+      titulo('REGISTRO FOTOGRÁFICO', alt + 8 + (sobra >= 42 ? 0 : 32));
+      y += 2;
+      for (const [i, [t, f]] of fases.entries()) {
+        const x = margem + i * (w + vao);
+        doc.setFillColor(...CINZA);
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(FINA);
+        doc.rect(x, y, w, alt, 'FD');
+        if (!imagemNoQuadro(doc, fotos.imagens.get(f), x, y, w, alt)) {
+          celula(doc, x, y, w, alt, 'Foto indisponível neste aparelho', { size: 8, align: 'center', borda: false, color: [120, 120, 120] });
+        }
+        celula(doc, x, y + alt, w, 4.5, [t, f.date && fmtDate(f.date), f.time].filter(Boolean).join(' · '), { size: 7.5, borda: false, pad: 0 });
+      }
+      y += alt + 4.5;
+    }
+
+    // assinaturas em branco, para assinar no papel: o app não assina por ninguém
+    y += 3;
+    caber(6 + 14 + 9);
+    const t3 = util / 3;
+    ['Quem registrou', 'Supervisão', 'Segurança do Trabalho'].forEach((t, i) => {
+      celula(doc, margem + i * t3, y, t3, 5, t, { ...laranja, size: 7.6 });
+      celula(doc, margem + i * t3, y + 5, t3, 13, i === 0 ? `Nome: ${item.autor?.nome || ''}\n\nAss:` : 'Nome:\n\nAss:', { size: 7, valign: 'top', bold: true });
+    });
+    y += 18;
+    const lista = window.N3Base?.revisada ? '' : 'Pontos e medidas sugeridos pelo app vêm de uma lista genérica ainda não revisada pela Segurança do Trabalho. ';
+    celula(doc, margem, y + 1, util, 7, lista + AVISO_N3, { size: 6.5, borda: false, align: 'center', color: [90, 90, 90] });
+  }
+
+  /** PDF do N3: todos os do RDO ou só um (`n3Id`). */
+  async function montarN3(rdo, n3Id) {
+    const r = window.Store.completo(rdo);
+    const todos = window.N3.ativos(r);
+    const itens = n3Id ? todos.filter((x) => x.id === n3Id) : todos;
+    if (!itens.length) throw new Error('Nenhum N3 para o relatório.');
+    // lista congelada e imagens lidas antes de desenhar, como nas fotos do RDO
+    const photos = (r.photos || []).slice();
+    const usadas = photos.filter((p) => itens.some((x) => x.id === p?.n3?.id));
+    const lidas = await Promise.all(usadas.map((p) => (window.Fotos ? window.Fotos.imagem(p) : (p.data || null))));
+    const fotos = { rdo: { photos }, imagens: new Map(usadas.map((p, i) => [p, lidas[i]])) };
+    const doc = novoDoc();
+    for (let i = 0; i < itens.length; i += 1) {
+      if (i > 0) doc.addPage();
+      await escreverN3(doc, r, itens[i], todos.findIndex((x) => x.id === itens[i].id) + 1, todos.length, fotos);
+    }
+    rodapeFormulario(doc, [{ de: 1, ate: doc.getNumberOfPages(), rdo: r, marca: 'Relatório N3 · Segurança' }]);
+    return { doc, nome: nomeArquivo(r, false, 'N3 - RDO') };
+  }
+
   // ---------------------------------------------------------------- relatório de campo
   /*
    * Relatório de Campo: o que o funcionário gera e manda do campo. Até a v34 era um desenho
@@ -639,18 +784,19 @@ window.Pdf = (() => {
    * Nome padrão do arquivo (pedido do Tiago em 17/11/2026, no modelo "RDO TE 4605 - HIGOR - 22-10-2026"):
    * "RDO 20261028-01 - NOME - 28-10-2026.pdf". Sem acento nem caractere que o Windows recusa.
    */
-  function nomeArquivo(rdo, campo) {
+  function nomeArquivo(rdo, campo, tipo = campo ? 'Relatorio de Campo' : 'RDO') {
     const limpo = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
       .replace(/[^\w\- ]+/g, ' ').replace(/\s+/g, ' ').trim();
     const autor = limpo(rdo?.autor?.nome || rdo?.donoNome).toUpperCase();
     const [a, m, d] = String(rdo?.date || '').slice(0, 10).split('-');
     const data = a && m && d ? `${d}-${m}-${a}` : '';
-    const partes = [`${campo ? 'Relatorio de Campo' : 'RDO'} ${limpo(rdo?.number)}`, autor, data].filter(Boolean);
+    const partes = [`${tipo} ${limpo(rdo?.number)}`, autor, data].filter(Boolean);
     return `${partes.join(' - ')}.pdf`;
   }
 
   /** Monta o PDF de um RDO (com as fotos) e devolve o documento e o nome do arquivo. */
   async function montar(rdo, opcoes) {
+    if (opcoes?.formato === 'n3') return montarN3(rdo, opcoes.n3Id);
     const doc = novoDoc();
     const campo = ehCampo(opcoes);
     await escrever(doc, rdo, { campo });

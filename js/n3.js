@@ -362,6 +362,77 @@ window.N3Motor = (() => {
     };
   }
 
+  /**
+   * Medida de controle escrita por quem trata o N3 (pedido de 16/12/2026), junto das do app.
+   * Vai na mesma lista `acoes`, no formato que as versões anteriores e o banco já aceitam.
+   */
+  function comMedida(analise, { tipo, texto } = {}) {
+    const txt = String(texto ?? '').replace(/[<>\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!analise) return { ok: false, erro: 'Confirme os pontos de atenção primeiro.' };
+    if (!txt) return { ok: false, erro: 'Escreva a medida de controle.' };
+    if (!HIERARQUIA.includes(tipo)) return { ok: false, erro: 'Escolha o tipo da medida.' };
+    if (analise.acoes.some((x) => x.texto === txt)) return { ok: false, erro: 'Essa medida já está na lista.' };
+    const acoes = analise.acoes.slice();
+    if (acoes.length >= MAX_ACOES) {
+      // lista cheia: sai a última da base, que volta na leitura pelos pontos confirmados (medidasDe)
+      const escritas = new Set(medidasEscritas(analise));
+      let i = acoes.length - 1;
+      while (i >= 0 && (escritas.has(acoes[i]) || acoes[i].texto === window.N3.PRIMEIRA_ACAO_GRAVE)) i -= 1;
+      if (i < 0) return { ok: false, erro: 'Não cabem mais medidas neste N3. Escreva no campo Ação, no tratamento.' };
+      acoes.splice(i, 1);
+    }
+    return { ok: true, analise: { ...analise, acoes: [...acoes, { tipo, texto: txt }] } };
+  }
+
+  /** Medidas escritas à mão: as que não são da base nem a primeira ação do caso grave. */
+  function medidasEscritas(analise) {
+    const daBase = new Set(base().categorias.flatMap((c) => Object.values(c.acoes || {})));
+    return (analise?.acoes || []).filter((x) => x.texto !== window.N3.PRIMEIRA_ACAO_GRAVE && !daBase.has(x.texto));
+  }
+
+  /**
+   * Todas as medidas da análise, sem a primeira ação do caso grave. A lista guardada tem teto
+   * (MAX_ACOES) e cortava as últimas, que são justamente administrativas e EPI. Com a mesma
+   * base da época, as que faltam voltam pelos pontos confirmados; com base mudada, vale só o
+   * que foi guardado, para o registro antigo não ganhar texto novo.
+   */
+  function medidasDe(analise) {
+    if (!analise) return [];
+    const guardadas = analise.acoes.filter((x) => x.texto !== window.N3.PRIMEIRA_ACAO_GRAVE);
+    const cats = porId();
+    const daBase = analise.baseHash === hashBase()
+      ? analise.confirmadas.flatMap((id) => HIERARQUIA.map((tipo) => ({ tipo, texto: cats.get(id)?.acoes?.[tipo] }))).filter((x) => x.texto) : [];
+    const vistas = new Set();
+    return [...daBase, ...guardadas].filter((x) => {
+      const k = `${x.tipo}|${x.texto}`;
+      return !vistas.has(k) && vistas.add(k);
+    });
+  }
+
+  /**
+   * Pontos de atenção e medidas de controle de um N3, para a tela e para o relatório. Com
+   * análise confirmada vale ela; sem, vai a sugestão do texto com `confirmado: false`, para
+   * quem lê saber que ninguém conferiu. Nada reconhecido: listas vazias, nunca inventa.
+   */
+  function pontosEMedidas(item) {
+    const cats = porId();
+    const contexto = { equipamento: item.equipamento, local: item.local };
+    let a = item.analise;
+    if (!a) {
+      const ids = sugerir({ descricao: item.descricao, contexto }).sugestoes.map((s) => s.id);
+      if (ids.length) a = analisar({ descricao: item.descricao, grave: item.grave, confirmadas: ids, contexto });
+    }
+    const resto = medidasDe(a);
+    return {
+      confirmado: Boolean(item.analise),
+      pontos: (a?.confirmadas || []).map((id) => cats.get(id)).filter(Boolean).map((c) => ({ nome: c.nome, nr: c.nr || '' })),
+      // em lesão ou risco grave a primeira ação (parar e avisar) vem antes de tudo
+      primeira: item.grave === 'sim' ? window.N3.PRIMEIRA_ACAO_GRAVE : '',
+      medidas: HIERARQUIA.map((t) => ({ tipo: ROTULO_HIERARQUIA[t], textos: resto.filter((x) => x.tipo === t).map((x) => x.texto) }))
+        .filter((x) => x.textos.length),
+    };
+  }
+
   /** Quem pode (conta principal) confere o nível; vira "conferido por pessoa autorizada". */
   function conferir(analise, severidade, probabilidade, nome) {
     const n = window.N3.nivel(severidade, probabilidade);
@@ -399,5 +470,5 @@ window.N3Motor = (() => {
 
   const ROTULO_HIERARQUIA = Object.freeze({ eliminacao: 'Eliminar', substituicao: 'Substituir', engenharia: 'Engenharia', administrativa: 'Administrativa', epi: 'EPI' });
 
-  return { MOTOR, HIERARQUIA, ROTULO_HIERARQUIA, sugerir, analisar, conferir, validarAnalise, hashBase, normalizar };
+  return { MOTOR, HIERARQUIA, ROTULO_HIERARQUIA, sugerir, analisar, comMedida, medidasEscritas, pontosEMedidas, conferir, validarAnalise, hashBase, normalizar };
 })();

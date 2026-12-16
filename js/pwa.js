@@ -10,7 +10,7 @@ window.Pwa = (() => {
   const ouvintes = [];
 
   // versão do código deste build; subir junto com o versionName do Gradle e com VERSAO do sw.js
-  const VERSAO_APP = '1.20';
+  const VERSAO_APP = '1.21';
   const NATIVO = () => Boolean(window.Capacitor?.isNativePlatform?.());
 
   /** Endereço https limpo (só a origem) ou '' quando não é um endereço https válido. */
@@ -200,6 +200,12 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // v66 (16/12/2026): pedido do dono, o N3 emite relatório como o RDO. Vai também no APK 1.21.
+    v66: [
+      'N3 · Segurança: agora emite relatório em PDF no padrão do RDO, de todos os N3 do dia ou de um só. Dá para enviar, abrir ou baixar.',
+      'O relatório traz os pontos de atenção de segurança, as medidas de controle, o tratamento, as fotos de antes e depois e o lugar das assinaturas.',
+      'Em cada N3 dá para acrescentar uma medida de controle escrita por você. As medidas de EPI, que podiam ficar de fora da lista, agora aparecem sempre.',
+    ],
     // v65 (16/12/2026): pedido do dono, anexar foto no N3. Vai também no APK 1.20: quem usa o APK
     // 1.19 (v63) pula a v64 e vê só esta lista, então ela repete o principal da v64.
     v65: [

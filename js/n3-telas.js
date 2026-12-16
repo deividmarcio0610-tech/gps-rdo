@@ -150,6 +150,77 @@ window.N3Telas = (() => {
     app.render();
   }
 
+  // ---------------------------------------------------------------- relatório em PDF
+
+  const ENVIAR = 'Enviar relatório N3 em PDF';
+  const blocoRelatorio = (texto) => `
+    <div class="section-label">Relatório N3</div>
+    <p class="dica">${esc(texto)}</p>
+    <button class="btn primary block" data-act="n3-enviar">${icon('output', 18)}<span>${ENVIAR}</span></button>
+    <div class="btn-row">
+      <button class="btn ghost" data-act="n3-abrir">${icon('output', 16)}Abrir</button>
+      <button class="btn ghost" data-act="n3-baixar">${icon('download', 16)}Baixar</button>
+    </div>`;
+
+  /** Tratamento digitado e não salvo: avisa, porque não sairia no PDF e se perderia ao redesenhar. */
+  function tratamentoSolto(root) {
+    const solto = [...root.querySelectorAll('[data-dep]')].some((c) => (c.tagName === 'SELECT'
+      ? [...c.options].some((o) => o.selected !== o.defaultSelected) : c.value !== c.defaultValue));
+    if (solto) toast('Há tratamento não salvo. Toque em Salvar tratamento primeiro.');
+    return solto;
+  }
+
+  /** Botões do relatório. `n3Id` vazio: todos os N3 do RDO. O RDO é lido na hora do toque. */
+  function ligarRelatorio(root, rdo, n3Id) {
+    const enviar = root.querySelector('[data-act="n3-enviar"]');
+    if (!enviar) return;
+    const opcoes = { formato: 'n3', n3Id };
+    const atual = () => Store.find(rdo.id) || rdo;
+    const nativo = () => window.Capacitor?.isNativePlatform?.() === true;
+    const ocupado = (botao, fazer) => async () => {
+      if (tratamentoSolto(root)) return;
+      botao.disabled = true;
+      try { await fazer(); } catch { toast('Não foi possível gerar o relatório N3.'); } finally { botao.disabled = false; }
+    };
+
+    const abrir = root.querySelector('[data-act="n3-abrir"]');
+    abrir.addEventListener('click', ocupado(abrir, async () => {
+      // a aba abre já no toque: depois do await o navegador bloqueia
+      const janela = nativo() ? null : window.open('', '_blank');
+      let r = '';
+      try { r = await Pdf.abrir(atual(), janela, opcoes); } finally { if (janela && r !== 'aberto') janela.close(); }
+      if (r === 'baixado') toast('O navegador bloqueou a aba nova: o PDF foi baixado.');
+    }));
+
+    const baixar = root.querySelector('[data-act="n3-baixar"]');
+    baixar.addEventListener('click', ocupado(baixar, async () => {
+      if (await Pdf.gerar(atual(), opcoes) !== 'cancelado') toast('Relatório N3 gerado.');
+    }));
+
+    // 1º toque monta, 2º envia: o Safari só abre o compartilhar dentro de um toque
+    const rotulo = enviar.querySelector('span');
+    const legenda = `Relatório N3 · Segurança — RDO ${rdo.number} - ${fmtDate(rdo.date)}`;
+    const depois = (r) => {
+      if (r === 'compartilhado') toast('PDF enviado para o compartilhar.');
+      if (r === 'baixado') toast('Este navegador não compartilha arquivo: o PDF foi baixado para você anexar.');
+    };
+    let pronto = null;
+    enviar.addEventListener('click', ocupado(enviar, async () => {
+      if (pronto) {
+        const p = pronto;
+        pronto = null;
+        rotulo.textContent = ENVIAR;
+        depois(await p.enviar(legenda));
+        return;
+      }
+      rotulo.textContent = 'Montando o PDF...';
+      try {
+        const p = await Pdf.preparar(atual(), opcoes);
+        if (nativo()) depois(await p.enviar(legenda)); else pronto = p;
+      } finally { rotulo.textContent = pronto ? 'PDF pronto: toque para enviar' : ENVIAR; }
+    }));
+  }
+
   // ---------------------------------------------------------------- lista
 
   function lista(app, rdo) {
@@ -166,10 +237,12 @@ window.N3Telas = (() => {
             <button class="body editar" data-n3="${esc(x.id)}">
               <div class="name">${esc(x.descricao.length > 90 ? `${x.descricao.slice(0, 90)}…` : x.descricao)}</div>
               <div class="sub">${esc([dataHora(x.criadoEm), x.autor.nome, x.local].filter(Boolean).join(' · '))}${N3.vencido(x, hoje) ? ' · <strong class="txt-red">vencido</strong>' : ''}</div>
+              <div class="n3-selos">${seloNivel(x.analise)}${seloStatus(x)}</div>
             </button>
-            ${seloNivel(x.analise)}${seloStatus(x)}
-          </div>`).join('')}`,
+          </div>`).join('')}
+        ${itens.length ? blocoRelatorio(`PDF no padrão do RDO, uma folha por N3: pontos de atenção, medidas de controle, tratamento e fotos.${itens.some((x) => !x.analise) ? ' Há N3 com pontos de atenção ainda não confirmados: abra e confirme antes de enviar.' : ''}`) : ''}`,
       bind(root) {
+        ligarRelatorio(root, rdo, '');
         root.querySelector('[data-act="n3-novo"]').addEventListener('click', () => registrar(app, rdo));
         root.querySelectorAll('[data-n3]').forEach((b) => b.addEventListener('click', () => {
           abertoId = b.dataset.n3;
@@ -186,38 +259,37 @@ window.N3Telas = (() => {
     const cats = new Map(N3Base.categorias.map((c) => [c.id, c]));
     const a = item.analise;
     if (a && !escolhidas) {
-      // em lesão ou risco grave a primeira ação (parar e avisar) vem antes de tudo
-      const primeira = a.acoes[0]?.texto === N3.PRIMEIRA_ACAO_GRAVE ? a.acoes[0] : null;
-      const resto = primeira ? a.acoes.slice(1) : a.acoes;
-      const porTipo = N3Motor.HIERARQUIA.map((t) => [t, resto.filter((x) => x.tipo === t)]).filter(([, l]) => l.length);
+      // as mesmas do relatório em PDF, sem corte
+      const { pontos, primeira, medidas } = N3Motor.pontosEMedidas(item);
       return `
-        <div class="section-label">Análise de apoio (automática)</div>
+        <div class="section-label">Pontos de atenção e medidas de controle</div>
         <div class="card n3-analise"><div class="body">
           <div class="name">Nível: ${seloNivel(a)} <small>${esc(origemNivel(a))} · ${a.pontos} de 25</small></div>
-          <div class="sub">Categorias: ${esc(a.confirmadas.map((id) => cats.get(id)?.nome || id).join('; ') || 'nenhuma confirmada')}</div>
-          ${primeira ? `<div class="sub txt-red"><strong>Primeiro: ${esc(primeira.texto)}.</strong></div>` : ''}
-          ${porTipo.map(([t, l]) => `<div class="sub"><strong>${esc(N3Motor.ROTULO_HIERARQUIA[t])}:</strong> ${l.map((x) => esc(x.texto)).join(' · ')}</div>`).join('')}
+          <div class="sub"><strong>Pontos de atenção:</strong> ${esc(pontos.map((p) => p.nome).join('; ') || 'nenhum confirmado')}</div>
+          <div class="sub"><strong>Medidas de controle</strong></div>
+          ${primeira ? `<div class="sub txt-red"><strong>Primeiro: ${esc(primeira)}.</strong></div>` : ''}
+          ${medidas.map((m) => `<div class="sub"><strong>${esc(m.tipo)}:</strong> ${m.textos.map(esc).join(' · ')}</div>`).join('')}
           <p class="dica">${esc(a.aviso)}</p>
         </div></div>
         <div class="btn-row">
-          ${pode ? '<button class="btn ghost" data-act="refazer">Refazer análise</button>' : ''}
+          ${pode ? '<button class="btn ghost" data-act="medida">Acrescentar medida</button><button class="btn ghost" data-act="refazer">Mudar pontos</button>' : ''}
           ${mestre() ? '<button class="btn ghost" data-act="conferir">Conferir nível</button>' : ''}
         </div>`;
     }
-    if (!pode) return '<div class="section-label">Análise de apoio (automática)</div><div class="empty">Sem análise.</div>';
+    if (!pode) return '<div class="section-label">Pontos de atenção e medidas de controle</div><div class="empty">Nenhum ponto confirmado.</div>';
     const sug = N3Motor.sugerir({ descricao: item.descricao, contexto: { equipamento: item.equipamento, local: item.local } });
     const marcadas = escolhidas?.ids || new Set();
     const caixa = (c, nota) => `<label class="check"><input type="checkbox" data-cat="${esc(c.id)}"${marcadas.has(c.id) ? ' checked' : ''}><span>${esc(c.nome)}</span>${nota ? `<small>${esc(nota)}</small>` : ''}</label>`;
     const sugeridas = sug.sugestoes.map((s) => cats.get(s.id));
     const resto = N3Base.categorias.filter((c) => !sug.sugestoes.some((s) => s.id === c.id));
     return `
-      <div class="section-label">Análise de apoio (automática)</div>
-      <p class="dica">O app sugere categorias pelo texto. Marque só as que valem; desmarque as erradas.</p>
+      <div class="section-label">Pontos de atenção e medidas de controle</div>
+      <p class="dica">O app sugere os pontos de atenção pelo texto. Marque só os que valem; as medidas de controle entram em seguida.</p>
       ${sug.nadaReconhecido ? '<div class="aviso">Nada reconhecido no texto. Isso não quer dizer que não há risco: escolha na lista abaixo ou marque Outro risco / Não sei.</div>' : ''}
       <div class="checks">${sugeridas.map((c) => caixa(c, 'sugerido')).join('')}</div>
-      <details class="n3-todas"${sug.nadaReconhecido ? ' open' : ''}><summary>Todas as categorias</summary>
+      <details class="n3-todas"${sug.nadaReconhecido ? ' open' : ''}><summary>Todos os pontos de atenção</summary>
         <div class="checks">${resto.map((c) => caixa(c, c.nr)).join('')}</div></details>
-      <button class="btn primary block" data-act="analisar">Gerar análise de apoio</button>`;
+      <button class="btn primary block" data-act="analisar">Confirmar pontos e ver medidas</button>`;
   }
 
   function opcoesStatus(item) {
@@ -247,7 +319,7 @@ window.N3Telas = (() => {
       ${d.em ? `<p class="dica">Última ação registrada em ${esc(dataHora(d.em))}.</p>` : ''}
       ${editavel ? `
         <div class="field"><label for="n3-nota">Nota (obrigatória para reabrir ou cancelar)</label>
-          <input id="n3-nota" data-dep="nota" maxlength="${N3.LIMITES.nota}"></div>
+          <input id="n3-nota" type="text" data-dep="nota" maxlength="${N3.LIMITES.nota}"></div>
         <button class="btn primary block" data-act="salvar-depois">Salvar tratamento</button>
         ${mestre() ? '' : '<p class="dica">Corrigido na hora fica aguardando a conferência da conta principal, que fecha o N3.</p>'}` : ''}
       <div class="section-label">Histórico</div>
@@ -275,10 +347,12 @@ window.N3Telas = (() => {
         ${blocoAnalise(item, pode && !N3.encerrado(item))}
         ${blocoDepois(item, pode)}
         ${blocoFoto(rdo, item, 'depois', pode)}
+        ${blocoRelatorio(item.analise ? 'PDF só deste N3, no padrão do RDO.' : 'PDF só deste N3. Confirme os pontos de atenção acima: sem isso eles saem como sugestão não confirmada.')}
         ${mestre() ? `<button class="btn ghost block" data-act="apagar-n3">${icon('trash', 16)}Apagar este N3</button>` : ''}`,
       bind(root) {
         root.querySelector('[data-act="voltar"]').addEventListener('click', () => { abertoId = null; escolhidas = null; app.render(); });
         ligarFotos(root, app, rdo, item);
+        ligarRelatorio(root, rdo, item.id);
 
         root.querySelectorAll('[data-cat]').forEach((c) => c.addEventListener('change', () => {
           escolhidas = escolhidas || { ids: new Set() };
@@ -290,14 +364,37 @@ window.N3Telas = (() => {
         });
         root.querySelector('[data-act="analisar"]')?.addEventListener('click', () => {
           const confirmadas = [...(escolhidas?.ids || [])];
-          if (!confirmadas.length) { toast('Marque ao menos uma categoria (ou Outro risco / Não sei).'); return; }
-          const analise = N3Motor.analisar({ descricao: item.descricao, grave: item.grave, confirmadas, contexto: { equipamento: item.equipamento, local: item.local } });
+          if (!confirmadas.length) { toast('Marque ao menos um ponto de atenção (ou Outro risco / Não sei).'); return; }
+          let analise = N3Motor.analisar({ descricao: item.descricao, grave: item.grave, confirmadas, contexto: { equipamento: item.equipamento, local: item.local } });
+          // as medidas escritas à mão continuam; a que não couber é avisada
+          let fora = 0;
+          N3Motor.medidasEscritas(item.analise).forEach((m) => {
+            const com = N3Motor.comMedida(analise, m);
+            if (com.ok) analise = com.analise; else fora += 1;
+          });
           const r = N3.comAnalise(item, analise);
           if (!r.ok) { toast(r.erro); return; }
           if (!gravarItem(rdo, r.item)) return;
           escolhidas = null;
-          toast('Análise de apoio salva.');
+          toast(fora ? `Pontos salvos. ${fora} medida(s) escrita(s) à mão não coube(ram) na lista.` : 'Pontos de atenção e medidas salvos.');
           app.render();
+        });
+        root.querySelector('[data-act="medida"]')?.addEventListener('click', async () => {
+          if (tratamentoSolto(root)) return;
+          const v = await sheet({
+            title: 'Acrescentar medida de controle',
+            fields: [
+              { key: 'texto', label: 'Medida (até 300 letras)', type: 'textarea', placeholder: 'O que controla esse risco' },
+              { key: 'tipo', label: 'Tipo', type: 'select', value: 'administrativa', options: N3Motor.HIERARQUIA.map((t) => ({ value: t, label: N3Motor.ROTULO_HIERARQUIA[t] })) },
+            ],
+            submit: 'Salvar medida',
+          });
+          if (!v) return;
+          const com = N3Motor.comMedida(item.analise, v);
+          if (!com.ok) { toast(com.erro); return; }
+          const r = N3.comAnalise(item, com.analise);
+          if (!r.ok) { toast(r.erro); return; }
+          if (gravarItem(rdo, r.item)) { toast('Medida salva.'); app.render(); }
         });
         root.querySelector('[data-act="conferir"]')?.addEventListener('click', async () => {
           const opc = [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }));
