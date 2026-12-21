@@ -146,7 +146,7 @@ window.N3Telas = (() => {
     const fotoEntrou = valores.foto ? await anexarFoto(app, rdo, r.item, 'antes', valores.foto.arquivo, valores.foto.daCamera) : true;
     if (r.item.grave === 'sim') {
       await sheet({ title: 'Atenção', text: N3.AVISO_GRAVE, submit: 'Entendi', danger: true });
-    } else toast(fotoEntrou ? 'N3 salvo.' : 'N3 salvo sem a foto. Tente anexar de novo abaixo.');
+    } else toast(fotoEntrou ? 'N3 salvo. Confirme os pontos de atenção e envie o PDF logo abaixo.' : 'N3 salvo sem a foto. Tente anexar de novo abaixo.');
     app.render();
   }
 
@@ -327,6 +327,8 @@ window.N3Telas = (() => {
         <div class="sub">${esc(dataHora(h.em))} · ${esc(h.por)} · ${esc(h.de && h.de !== h.para ? `${N3.ROTULO_STATUS[h.de]} → ` : '')}${esc(N3.ROTULO_STATUS[h.para] || '')}${h.nota ? ` · ${esc(h.nota)}` : ''}</div>`).join('') || '<div class="empty">Sem histórico.</div>'}</div>`;
   }
 
+  // Áudio do Tiago de 18/12/2026, "o N3 não tem botão de enviar": o Enviar ficava no fim da
+  // página, depois do tratamento e do histórico. Agora vem logo após os pontos de atenção.
   function detalhe(app, rdo, item) {
     const pode = !N3.encerrado(item) || mestre();
     return {
@@ -345,9 +347,9 @@ window.N3Telas = (() => {
         <p class="dica">O relato não muda depois de salvo. O que muda é a análise e o tratamento, com histórico.</p>
         ${blocoFoto(rdo, item, 'antes', pode && !N3.encerrado(item))}
         ${blocoAnalise(item, pode && !N3.encerrado(item))}
+        ${blocoRelatorio(item.analise ? 'PDF só deste N3, no padrão do RDO. Depois do tratamento, envie de novo: o PDF sai com o que estiver salvo.' : 'PDF só deste N3. Confirme os pontos de atenção acima: sem isso eles saem como sugestão não confirmada.')}
         ${blocoDepois(item, pode)}
         ${blocoFoto(rdo, item, 'depois', pode)}
-        ${blocoRelatorio(item.analise ? 'PDF só deste N3, no padrão do RDO.' : 'PDF só deste N3. Confirme os pontos de atenção acima: sem isso eles saem como sugestão não confirmada.')}
         ${mestre() ? `<button class="btn ghost block" data-act="apagar-n3">${icon('trash', 16)}Apagar este N3</button>` : ''}`,
       bind(root) {
         root.querySelector('[data-act="voltar"]').addEventListener('click', () => { abertoId = null; escolhidas = null; app.render(); });

@@ -10,7 +10,7 @@ window.Pwa = (() => {
   const ouvintes = [];
 
   // versão do código deste build; subir junto com o versionName do Gradle e com VERSAO do sw.js
-  const VERSAO_APP = '1.22';
+  const VERSAO_APP = '1.23';
   const NATIVO = () => Boolean(window.Capacitor?.isNativePlatform?.());
 
   /** Endereço https limpo (só a origem) ou '' quando não é um endereço https válido. */
@@ -200,6 +200,14 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // v68 (21/12/2026): áudios do Tiago de 18/12, RDO que sumia ao lançar o dia novo por cima e
+    // Enviar do N3 escondido no fim da página. Vai também no APK 1.23.
+    v68: [
+      'Novo botão grande "Novo RDO de hoje" no topo do início. Use ele para começar o RDO de cada dia.',
+      'Se o RDO aberto for de outro dia, o início avisa. Antes, trocar a data no cabeçalho do RDO de ontem fazia o dia novo ser lançado por cima dele, e o de ontem sumia.',
+      'Agora, ao trocar a data de um RDO que já tem lançamentos, o app pergunta: criar um RDO novo para a data nova (o antigo fica como está) ou corrigir a data deste.',
+      'N3 · Segurança: o botão Enviar relatório N3 em PDF agora aparece logo depois dos pontos de atenção, sem precisar descer até o fim.',
+    ],
     // v67 (16/12/2026): pedido do dono, filtro por pessoa e data no Controle. Vai também no APK 1.22.
     v67: [
       'Conta principal, Controle de RDO: agora dá para escolher a Pessoa e o Período (hoje, um mês ou as datas que você quiser) e ver os números dela.',

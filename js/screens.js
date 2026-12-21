@@ -154,18 +154,65 @@ window.Screens = (() => {
 
   // -------------------------------------------------------------- início
 
+  /** O RDO já tem algo lançado (o mesmo critério do Controle de RDO, mais o N3)? */
+  const preenchido = (r) => Boolean(r) && (Boolean(window.Mestre?.temConteudo?.(r))
+    || Boolean(window.N3?.ativos?.(r)?.length));
+
+  /** RDO desta conta (a conta principal pode ter no aparelho a cópia do RDO de outra pessoa). */
+  const meu = (r) => {
+    const email = String(window.Conta?.usuario?.()?.email || '').toLowerCase();
+    const autor = String(r?.autor?.email || '').toLowerCase();
+    return !email || !autor || autor === email;
+  };
+
+  /*
+   * Novo RDO de hoje, no topo do início (áudio do Tiago de 18/12/2026: o Novo RDO ficava
+   * escondido na página Relatórios, e quem abria o app no dia seguinte trocava a data do
+   * RDO de ontem no cabeçalho e lançava o dia por cima dele).
+   * Reaproveita o RDO de hoje ainda em branco; se já houver um preenchido, pergunta.
+   */
+  async function novoRdoDeHoje() {
+    const hoje = Store.todayIso();
+    const deHoje = Store.rdos.filter((r) => r.date === hoje && meu(r));
+    let alvo = deHoje.find((r) => r.status === 'draft' && !preenchido(r)) || null;
+    if (!alvo && deHoje.length) {
+      const ultimo = deHoje[0];
+      const escolha = await UI.escolher('Já há RDO de hoje',
+        `Você já tem o RDO ${ultimo.number} de hoje, com lançamentos. Quer continuar nele ou criar outro RDO para hoje?`, [
+          { valor: 'abrir', rotulo: `Continuar no RDO ${ultimo.number}`, classe: 'primary' },
+          { valor: 'novo', rotulo: 'Criar outro RDO de hoje' },
+        ]);
+      if (!escolha) return;
+      if (escolha === 'abrir') alvo = ultimo;
+    }
+    if (alvo) {
+      toast(`RDO ${alvo.number} de hoje aberto.`);
+    } else {
+      alvo = Store.createRdo();
+      if (!alvo) { toast(Store.mensagemFalha()); return; }
+      toast(`RDO ${alvo.number} de hoje criado. Comece pelo cabeçalho.`);
+    }
+    app.usarRdo(alvo.id);
+    app.go('header');
+  }
+
   function home(rdo) {
     // depois de apagar todos os relatórios não há RDO aberto: as seções criam um ao entrar
     const contagem = (lista) => {
       const n = rdo ? (rdo[lista] || []).length : 0;
       return n ? `<span class="badge-count">${n}</span>` : '';
     };
+    // o app abre no RDO mais recente: no dia seguinte ele é o de ontem, e tudo o que for
+    // lançado entra nele. O aviso deixa isso à vista.
+    const deOutroDia = rdo && rdo.date !== Store.todayIso();
     return {
       titulo: TITULOS.home,
       html: `
         <img class="logo-inhaus" src="${window.Logo.src}" alt="In-Haus industrial" width="${window.Logo.largura}" height="${window.Logo.altura}" />
         <h1 class="screen-title">Selecione a Ação</h1>
         ${rdo ? `<div class="rdo-aberto">RDO aberto: <strong>${esc(rdo.number)}</strong> · ${fmtDate(rdo.date)}${rdo.maintenanceType ? ` · ${esc(rdo.maintenanceType)}` : ''}</div>` : ''}
+        ${deOutroDia ? `<div class="aviso atencao" role="status">O RDO aberto é de <strong>${fmtDate(rdo.date)}</strong>, não de hoje. Para lançar o dia de hoje, toque em <strong>Novo RDO de hoje</strong>.</div>` : ''}
+        <button class="btn-novo-rdo" data-act="novo-rdo-hoje">${icon('plus', 26)}<span>Novo RDO de hoje<small>${fmtDate(Store.todayIso())}</small></span></button>
         <div class="action-grid">
           <button class="action-card" data-go="header">${icon('file')}Cabeçalho do RDO</button>
           <button class="action-card" data-go="etapas">${icon('clock')}Etapas do Dia${(() => {
@@ -205,6 +252,11 @@ window.Screens = (() => {
       bind(root) {
         root.querySelectorAll('[data-go]').forEach((b) => {
           b.addEventListener('click', () => app.go(b.dataset.go));
+        });
+        root.querySelector('[data-act="novo-rdo-hoje"]')?.addEventListener('click', async (ev) => {
+          const botao = ev.currentTarget;
+          botao.disabled = true;
+          try { await novoRdoDeHoje(); } finally { botao.disabled = false; }
         });
         // pedido de 17/11/2026: botão de atualizar já na tela inicial
         const versao = root.querySelector('[data-versao-app]');
@@ -365,9 +417,60 @@ window.Screens = (() => {
           campoNumero.value = String(rdo.number).startsWith(`${nova.replace(/-/g, '')}-`)
             ? rdo.number : Store.previaNumero(nova);
         });
-        root.querySelector('[data-act="salvar"]')?.addEventListener('click', () => {
-          const ler = (k) => root.querySelector(`[data-key="${k}"]`);
+        const ler = (k) => root.querySelector(`[data-key="${k}"]`);
+        const gravarCampos = (d) => {
+          // cliente e objeto: o cabeçalho do formulário "RDO ADM" do cliente
+          d.cliente = ler('cliente').value.trim();
+          d.complexo = ler('complexo').value.trim();
+          d.gerencia = ler('gerencia').value.trim();
+          d.equipeCoord = ler('equipeCoord').value.trim();
+          d.maintenanceType = ler('maintenanceType').value;
+          d.location = ler('location').value.trim();
+          d.shift = ler('shift').value;
+          d.weather = ler('weather').value;
+          d.startTime = ler('startTime').value;
+          d.endTime = ler('endTime').value;
+          d.supervisor = ler('supervisor').value;
+          // Técnico de Segurança saiu do cabeçalho (pedido de 10/11/2026): entra em Mão de Obra,
+          // como funcionário com a função. RDO antigo que já tem o nome (`tst`) continua com ele.
+          d.notes = ler('notes').value;
+        };
+
+        /*
+         * Data nova num RDO que já tem lançamentos (áudio do Tiago de 18/12/2026): quem abria o
+         * app no dia seguinte trocava a data do RDO de ontem e lançava o dia por cima dele, e o
+         * RDO de ontem sumia (era o mesmo RDO, só com outra data). Agora pergunta, e o padrão é
+         * criar um RDO novo para a data nova, deixando o antigo como estava.
+         * Devolve true quando o RDO novo foi criado (o cabeçalho já foi gravado nele).
+         */
+        const criarNovoSePedir = async (novaData) => {
+          const atual = Store.find(rdo.id) || rdo;
+          if (!novaData || novaData === atual.date || !preenchido(atual)) return false;
+          const escolha = await UI.escolher('Data diferente da do RDO',
+            `O RDO ${atual.number} é de ${fmtDate(atual.date)} e já tem lançamentos. Para lançar o dia ${fmtDate(novaData)}, crie um RDO novo: o de ${fmtDate(atual.date)} fica como está.`, [
+              { valor: 'novo', rotulo: `Criar RDO novo de ${fmtDate(novaData)}`, classe: 'primary' },
+              { valor: 'mudar', rotulo: `A data estava errada: mudar este RDO para ${fmtDate(novaData)}` },
+            ]);
+          if (!escolha) return null;
+          if (escolha === 'mudar') return false;
+          // RDO em branco que já existe nessa data é reaproveitado, para não ficar um a mais
+          const vazio = Store.rdos.find((r) => r.id !== atual.id && r.date === novaData && r.status === 'draft' && meu(r) && !preenchido(r));
+          const novo = vazio || Store.createRdo({ data: novaData });
+          if (!novo) { toast(Store.mensagemFalha()); return null; }
+          if (!Store.update(novo.id, gravarCampos)) { toast(Store.mensagemFalha()); return null; }
+          app.usarRdo(novo.id);
+          toast(`RDO ${novo.number} criado para ${fmtDate(novaData)} com este cabeçalho. O RDO ${atual.number} ficou como estava.`);
+          return true;
+        };
+
+        root.querySelector('[data-act="salvar"]')?.addEventListener('click', async (ev) => {
+          const botao = ev.currentTarget;
           const novaData = ler('date').value;
+          botao.disabled = true;
+          let criado;
+          try { criado = await criarNovoSePedir(novaData); } finally { botao.disabled = false; }
+          if (criado === null) return;  // cancelou ou não coube: fica na tela, nada mudou
+          if (criado) { app.voltar(); return; }
           let renumerado = null;
           const salvo = Store.update(rdo.id, (d) => {
             // data vazia não apaga a data; data nova troca o número para o daquele dia
@@ -378,21 +481,7 @@ window.Screens = (() => {
                 renumerado = d.number;
               }
             }
-            // cliente e objeto: o cabeçalho do formulário "RDO ADM" do cliente
-            d.cliente = ler('cliente').value.trim();
-            d.complexo = ler('complexo').value.trim();
-            d.gerencia = ler('gerencia').value.trim();
-            d.equipeCoord = ler('equipeCoord').value.trim();
-            d.maintenanceType = ler('maintenanceType').value;
-            d.location = ler('location').value.trim();
-            d.shift = ler('shift').value;
-            d.weather = ler('weather').value;
-            d.startTime = ler('startTime').value;
-            d.endTime = ler('endTime').value;
-            d.supervisor = ler('supervisor').value;
-            // Técnico de Segurança saiu do cabeçalho (pedido de 10/11/2026): entra em Mão de Obra,
-            // como funcionário com a função. RDO antigo que já tem o nome (`tst`) continua com ele.
-            d.notes = ler('notes').value;
+            gravarCampos(d);
           });
           if (!salvo) { toast('Não foi possível salvar: o aparelho está sem espaço.'); return; }
           toast(renumerado ? `Cabeçalho salvo. Com a data nova o RDO passou a ser ${renumerado}.` : 'Cabeçalho salvo com sucesso');
@@ -1334,7 +1423,7 @@ window.Screens = (() => {
     <div class="history relatorio-lista">
       <div class="head">
         <span class="label">Relatórios</span>
-        <button class="btn ghost" data-act="novo" style="padding:6px 10px;font-size:11.5px">${icon('plus', 14)}Novo RDO</button>
+        <button class="btn primary" data-act="novo" style="min-height:44px;padding:10px 14px;font-size:14px">${icon('plus', 16)}Novo RDO</button>
       </div>
       ${filtroHtml()}
       <div id="lista-rdo">${listaRdoHtml(atualId)}</div>

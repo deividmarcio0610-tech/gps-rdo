@@ -1141,3 +1141,38 @@ body.campo .ver-senha { font-size: 15px; }
 .n3-selos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .n3-relato { white-space: pre-wrap; overflow-wrap: anywhere; }
 .txt-red { color: var(--red); }
+
+/* Novo RDO de hoje (áudio do Tiago de 18/12/2026): o botão fica no topo do início, grande,
+   para ninguém lançar o dia novo por cima do RDO de ontem */
+.btn-novo-rdo {
+  width: 100%;
+  min-height: 72px;
+  margin: 0 0 12px;
+  border: 0;
+  border-radius: var(--radius);
+  /* laranja um pouco mais fechado: branco sobre ele dá 4,8:1 (AA também para a data pequena) */
+  background: #cf3f12;
+  color: #fff;
+  font: inherit;
+  font-size: 19px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(207, 63, 18, 0.35);
+}
+.btn-novo-rdo svg { stroke: #fff; stroke-width: 3; flex: 0 0 auto; }
+.btn-novo-rdo span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.btn-novo-rdo small { font-size: 14px; font-weight: 600; }
+.btn-novo-rdo:active { transform: scale(0.98); }
+.btn-novo-rdo:disabled { opacity: 0.6; }
+.btn-novo-rdo:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+
+/* o RDO aberto é de outro dia: tudo o que for lançado entra nele */
+.aviso.atencao {
+  background: var(--amber-soft);
+  color: var(--text);
+  border: 1px solid var(--amber);
+}

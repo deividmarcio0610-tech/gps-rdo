@@ -100,6 +100,11 @@
       render();
     },
 
+    /** Passa a valer outro RDO como aberto, sem mudar de tela (Novo RDO de hoje, RDO novo pelo cabeçalho). */
+    usarRdo(id) {
+      if (Store.find(id)) estado.rdoId = id;
+    },
+
     voltar() {
       if (!estado.pilha.length) return;
       // a entrada atual veio de go(): voltar no histórico dispara o popstate, que redesenha

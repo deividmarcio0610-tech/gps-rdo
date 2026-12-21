@@ -454,10 +454,16 @@ window.Store = (() => {
     /**
      * Cria um RDO já persistido (botão Novo RDO). Guarda quem lançou (nome, função e
      * e-mail da conta); a foto do rosto e a assinatura ficam só na conta.
+     * `data`: RDO de outro dia (o cabeçalho trocou a data de um RDO já preenchido e a pessoa
+     * escolheu criar um RDO novo, pedido do Tiago de 18/12/2026); o número acompanha a data.
      */
-    createRdo() {
+    createRdo({ data = '' } = {}) {
       recarregarSeMudou();
       const rdo = emptyRdo();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(data)) && data !== rdo.date) {
+        rdo.date = data;
+        rdo.number = nextNumber(data);
+      }
       const conta = window.Conta?.usuario?.() || null;
       if (conta) {
         rdo.autor = {
