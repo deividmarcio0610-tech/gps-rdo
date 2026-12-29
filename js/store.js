@@ -141,11 +141,31 @@ window.Store = (() => {
    * Equipe fixa (pedido do usuário em 07/11/2026): aparece sempre para escolher na Mão de
    * Obra e não sai do cadastro. Ninguém entra no RDO sozinho: quem preenche marca os presentes.
    * Gente a mais fica em `employees`, no aparelho.
+   *
+   * v69 (29/12/2026, pedido do Tiago): Equipe 1 e Equipe 2 viraram Carga e Transporte, com as
+   * pessoas da tabela dele. Há dois Vinicius na Carga; o segundo leva a função para separar.
    */
   const EQUIPE_FIXA = [
-    { equipe: 'Equipe 1', nomes: ['Joao', 'Lucas', 'Danilo', 'Gerson', 'Jean', 'Vinicius', 'Luiz Fernando'] },
-    { equipe: 'Equipe 2', nomes: ['Diego', 'Diemerson', 'Irlan', 'Anderson', 'Everton', 'Valdir', 'Claudiney'] },
+    { equipe: 'Carga', nomes: ['Claudiney', 'Danilo', 'Diego', 'Gerson', 'Jean', 'Joao', 'Lucas', 'Valdir', 'Vinicius Valentim', 'Vinicius (MEC 2)'] },
+    { equipe: 'Transporte', nomes: ['Anderson', 'Everton', 'Irlan', 'Luiz Fernando'] },
   ];
+
+  /** Nome para comparar: sem acento, sem maiúscula e sem espaço sobrando. */
+  const chaveNome = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+  /**
+   * Equipe de hoje de quem estava em Equipe 1 ou Equipe 2: a da lista fixa, ou '' se o nome não
+   * está nela (não dá para adivinhar, porque a gente das duas equipes foi redividida). Qualquer
+   * outra equipe fica como está.
+   */
+  function equipeDeHoje(nome, equipe) {
+    const atual = String(equipe || '').trim();
+    if (!/^equipe [12]$/i.test(atual)) return atual;
+    const n = chaveNome(nome);
+    // "Vinicius", como a lista antiga trazia, vale para os dois Vinicius: estão na mesma equipe
+    const g = n && EQUIPE_FIXA.find((x) => x.nomes.some((f) => chaveNome(f) === n || chaveNome(f).startsWith(`${n} `)));
+    return g ? g.equipe : '';
+  }
 
   // Nada vem preenchido no RDO: sem equipamentos, contrato ou empresa de exemplo.
   // Tudo o que aparece no RDO é escolhido ou digitado por quem preenche.
@@ -493,19 +513,24 @@ window.Store = (() => {
         pessoas: g.nomes.map((name) => ({ name, team: g.equipe, role: '', fixa: true })),
       }));
       (db.employees || []).forEach((e) => {
-        const nomeEquipe = e.team || 'Outros';
-        let g = grupos.find((x) => x.equipe === nomeEquipe);
+        const nomeEquipe = equipeDeHoje(e.name, e.team) || 'Outros';
+        let g = grupos.find((x) => chaveNome(x.equipe) === chaveNome(nomeEquipe));
+        // acrescentado no aparelho que entrou depois na lista fixa: aparece uma vez só
+        if (g?.pessoas.some((p) => p.fixa && chaveNome(p.name) === chaveNome(e.name))) return;
         if (!g) { g = { equipe: nomeEquipe, pessoas: [] }; grupos.push(g); }
-        g.pessoas.push({ id: e.id, name: e.name, team: nomeEquipe, role: e.role || '', fixa: false });
+        g.pessoas.push({ id: e.id, name: e.name, team: g.equipe, role: e.role || '', fixa: false });
       });
       return grupos;
     },
+
+    equipeDeHoje,
 
     /** Acrescenta alguém à equipe (fica no aparelho). Devolve false se já existe na mesma equipe. */
     adicionarPessoa(name, team, role = '') {
       recarregarSeMudou();
       const nome = String(name || '').trim();
-      const equipe = String(team || '').trim() || 'Outros';
+      // cópia de segurança antiga ainda traz Equipe 1 e Equipe 2
+      const equipe = equipeDeHoje(nome, team) || 'Outros';
       if (!nome) return false;
       const igual = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
       const grupo = this.equipe.find((g) => igual(g.equipe, equipe));

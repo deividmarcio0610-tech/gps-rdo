@@ -10,7 +10,7 @@ window.Pwa = (() => {
   const ouvintes = [];
 
   // versão do código deste build; subir junto com o versionName do Gradle e com VERSAO do sw.js
-  const VERSAO_APP = '1.23';
+  const VERSAO_APP = '1.24';
   const NATIVO = () => Boolean(window.Capacitor?.isNativePlatform?.());
 
   /** Endereço https limpo (só a origem) ou '' quando não é um endereço https válido. */
@@ -200,6 +200,12 @@ window.Pwa = (() => {
   // Escolher da lista: a v56 ficou pouco tempo no ar, e quem abre o app pula da v55 direto para a
   // v57. A lista do cliente já está no banco, e cada aparelho a busca sozinho quando tem internet.
   const NOVIDADES = {
+    // v69 (29/12/2026): áudio do Tiago de 28/12, equipes Carga e Transporte. Vai também no APK 1.24.
+    v69: [
+      'Mão de Obra: Equipe 1 e Equipe 2 agora se chamam Carga e Transporte, com as pessoas de cada uma já separadas.',
+      'Quem você tinha acrescentado em Equipe 1 ou Equipe 2 aparece em Outros. Para mudar de equipe, tire do Cadastro da equipe e acrescente de novo na equipe certa.',
+      'Os RDOs já feitos ficam como estavam.',
+    ],
     // v68 (21/12/2026): áudios do Tiago de 18/12, RDO que sumia ao lançar o dia novo por cima e
     // Enviar do N3 escondido no fim da página. Vai também no APK 1.23.
     v68: [

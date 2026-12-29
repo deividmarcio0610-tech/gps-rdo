@@ -752,7 +752,7 @@ window.Screens = (() => {
             `Copiar ${novas.length} pessoa(s) do RDO ${origem.number} (${fmtDate(origem.date)})? Confira a presença de cada um depois.`, 'Copiar');
           if (!ok) return;
           if (!gravar(rdo, (d) => {
-            novas.forEach((w) => d.workforce.push({ id: Store.uid(), name: w.name, role: w.role || '', team: w.team || '', status: w.status, hours: w.hours ?? null }));
+            novas.forEach((w) => d.workforce.push({ id: Store.uid(), name: w.name, role: w.role || '', team: Store.equipeDeHoje(w.name, w.team), status: w.status, hours: w.hours ?? null }));
           })) return;
           toast(`${novas.length} pessoa(s) copiada(s).`);
           app.render();
@@ -1859,7 +1859,7 @@ window.Screens = (() => {
             fields: [
               { key: 'name', label: 'Nome', placeholder: 'Nome' },
               { key: 'team', label: 'Equipe', type: 'select', options: [{ value: '', label: 'Selecione' }, ...grupos.map((g) => g.equipe), { value: NOVA, label: 'Outra equipe (digitar)' }] },
-              { key: 'novaEquipe', label: 'Nome da outra equipe (se escolheu "Outra equipe")', placeholder: 'Ex.: Equipe 3' },
+              { key: 'novaEquipe', label: 'Nome da outra equipe (se escolheu "Outra equipe")', placeholder: 'Ex.: Elétrica' },
               { key: 'role', label: 'Função (opcional)', placeholder: 'Função' },
             ],
             submit: 'Acrescentar',
